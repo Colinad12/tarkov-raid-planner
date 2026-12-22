@@ -45,6 +45,8 @@ const HIDDEN_LABELS = {
 const app = {
   state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false,
   route: null, order: null, spawn: null, extract: null, zoom: { z: 1, x: 0, y: 0 },
+  mode: "plan", // "plan" = Planung, "route" = Routen-Modus mit großer Karte
+  onTick: null, // wird im Routen-Modus bei jedem Häkchen aufgerufen (Fortschrittsbalken)
 };
 const PALETTE = ["#e6b422", "#4fb3ff", "#ff6b6b", "#7ddc7d", "#c58bff", "#ff9f43", "#3dd6d0", "#f78fb3"];
 
@@ -138,7 +140,10 @@ function renderQuests() {
   const view = app.view;
   $("quests-title").textContent = "Missionen · " + view.map.name;
   const root = $("quests");
-  const nodes = [];
+  // Leiste oben in der Liste: bleibt beim Scrollen sichtbar und startet die Route
+  const nodes = [h("div", { class: "selbar" },
+    h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} Mission(en) gewählt` : "Noch nichts gewählt"),
+    h("button", { class: "primary", disabled: !app.selected.size, onclick: startRoute, title: "Große Karte mit Route öffnen" }, "Route starten ▶"))];
   if (!view.level_known) nodes.push(h("p", { class: "muted small" }, "PMC-Level unbekannt, der Level-Filter ist aus (Einstellungen)."));
 
   const safeActive = view.active.filter(isSafeActive);
@@ -300,7 +305,12 @@ function routeBody() {
 
 async function loadRoute() {
   const box = $("route");
-  if (!app.selected.size) { app.route = null; box.replaceChildren(); return; }
+  if (!app.selected.size) {
+    app.route = null;
+    box.replaceChildren();
+    if (app.mode === "route") stopRoute();
+    return;
+  }
   try {
     app.route = await api("/api/route", routeBody());
   } catch (error) {
@@ -341,15 +351,8 @@ function linesOverlay(path) {
   return holder.firstChild;
 }
 
-function renderRoute() {
-  const box = $("route");
-  const r = app.route;
-  if (!r.geo.available) {
-    box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte"),
-      h("p", { class: "muted" }, "Kartendaten fehlen. Sie werden mit „Daten aktualisieren“ geladen (einmalig, ca. 1 MB)."),
-      h("button", { class: "primary", onclick: updateData }, "Kartendaten laden")));
-    return;
-  }
+// Bausteine der Routenansicht. Sie werden in der Planung (kleine Vorschau) und im Routen-Modus (groß) benutzt.
+function routeParts(r, large) {
   const spawn = r.spawn_areas.find((a) => a.key === r.spawn);
   const extract = r.extracts.find((x) => x.id === r.extract);
 
@@ -361,8 +364,7 @@ function renderRoute() {
     r.extracts.map((x) => h("option", { value: x.id, selected: x.id === r.extract }, x.label + (x.warn ? " ⚠" : ""))));
   const controls = h("div", { class: "route-controls" },
     h("label", {}, "Spawn-Gegend", spawnSelect), h("label", {}, "Extract", extractSelect),
-    app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Reihenfolge neu berechnen") : null,
-    h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Als HTML exportieren"));
+    app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Reihenfolge neu berechnen") : null);
 
   const pins = [];
   if (spawn) pins.push(pin(spawn, "spawn", "S", "Spawn: " + spawn.label));
@@ -376,12 +378,12 @@ function renderRoute() {
   const path = [spawn, ...r.stops.map((s) => s.visit), extract].filter(Boolean);
   const mapBox = h("div", { class: "mapbox", style: `aspect-ratio:${r.geo.aspect}` },
     r.geo.image ? h("img", { src: r.geo.image, alt: "Karte" }) : h("div", { class: "grid" }), linesOverlay(path), pins);
-  const view = h("div", { class: "mapview" }, mapBox, h("div", { class: "map-tools" },
+  const view = h("div", { class: "mapview", style: `--aspect:${r.geo.aspect}` }, mapBox, h("div", { class: "map-tools" },
     h("button", { class: "small", title: "Vergrößern", onclick: () => zoomBy(mapBox, view, 1.5) }, "+"),
     h("button", { class: "small", title: "Verkleinern", onclick: () => zoomBy(mapBox, view, 1 / 1.5) }, "−"),
     h("button", { class: "small", title: "Ansicht zurücksetzen", onclick: () => { app.zoom = { z: 1, x: 0, y: 0 }; applyZoom(mapBox, view); } }, "⟲")));
   enableMapGestures(mapBox, view);
-  applyZoom(mapBox, view);
+  view.refit = () => applyZoom(mapBox, view); // nach dem Einhängen aufrufen, erst dann hat die Karte eine Größe
 
   const info = h("div", { class: "extract-info" });
   if (extract) {
@@ -393,8 +395,14 @@ function renderRoute() {
     info.append(h("span", { class: "muted" }, "Wähle einen Extract, dann erscheinen hier seine Bedingungen."));
   }
 
+  // Stops und Ziele ohne Ort, jeweils mit Häkchen (gelten bis zum nächsten Log-Eintrag)
   const done = loadTicks("stops");
-  const list = h("ul", { class: "stops" });
+  const tickBox = (id) => h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(id), onchange: (e) => {
+    e.target.checked ? done.add(id) : done.delete(id);
+    saveTicks("stops", done);
+    e.target.closest("li").classList.toggle("done", e.target.checked);
+    if (app.onTick) app.onTick(done);
+  } });
   const dropStop = (event, targetId) => {
     event.preventDefault();
     const ids = r.stops.map((s) => s.id).filter((id) => id !== app.dragId);
@@ -404,41 +412,136 @@ function renderRoute() {
     app.order = ids;
     loadRoute();
   };
-  for (const stop of r.stops) {
-    const li = h("li", {
-      draggable: "true", "data-id": stop.id, class: done.has(stop.id) ? "done" : "",
-      ondragstart: (e) => { app.dragId = stop.id; e.dataTransfer.setData("text/plain", stop.id); e.dataTransfer.effectAllowed = "move"; },
-      ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); },
-      ondragleave: (e) => e.currentTarget.classList.remove("dragover"),
-      ondrop: (e) => dropStop(e, stop.id),
-      onmouseenter: () => highlight(stop.id, true), onmouseleave: () => highlight(stop.id, false),
-    },
-    h("span", { class: "handle", title: "Ziehen zum Umsortieren" }, "⋮⋮"),
-    h("span", { class: "num", style: `background:${PALETTE[stop.color]}` }, stop.n),
-    h("label", { class: "txt" }, stop.text + (stop.optional ? " (optional)" : ""), h("span", { class: "q" }, stop.quest_name)),
-    h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(stop.id), onchange: (e) => {
-      e.target.checked ? done.add(stop.id) : done.delete(stop.id);
-      saveTicks("stops", done);
-      e.target.closest("li").classList.toggle("done", e.target.checked);
-    } }));
-    list.append(li);
-  }
-  const summary = `${r.stops.length} Stops · ca. ${r.length_m} m` + (app.order ? " · manuelle Reihenfolge" : " · automatisch (nächster Nachbar)");
-  // Ziele ohne Position: in der Liste, nur ohne Marker und ohne Reihenfolge
+  const focusStop = (stop) => { // im Routen-Modus: auf den Stop zoomen
+    const vw = view.clientWidth, vh = view.clientHeight;
+    app.zoom = { z: 3, x: vw / 2 - stop.visit.u * vw * 3, y: vh / 2 - stop.visit.v * vh * 3 };
+    applyZoom(mapBox, view);
+  };
+  const list = h("ul", { class: "stops" }, r.stops.map((stop) => h("li", {
+    draggable: "true", "data-id": stop.id, class: done.has(stop.id) ? "done" : "",
+    ondragstart: (e) => { app.dragId = stop.id; e.dataTransfer.setData("text/plain", stop.id); e.dataTransfer.effectAllowed = "move"; },
+    ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); },
+    ondragleave: (e) => e.currentTarget.classList.remove("dragover"),
+    ondrop: (e) => dropStop(e, stop.id),
+    onmouseenter: () => highlight(stop.id, true), onmouseleave: () => highlight(stop.id, false),
+  },
+  h("span", { class: "handle", title: "Ziehen zum Umsortieren" }, "⋮⋮"),
+  h("span", { class: "num", style: `background:${PALETTE[stop.color]}`, title: large ? "Auf der Karte zeigen" : "",
+    onclick: large ? () => focusStop(stop) : null }, stop.n),
+  h("label", { class: "txt" }, stop.text + (stop.optional ? " (optional)" : ""), h("span", { class: "q" }, stop.quest_name)),
+  tickBox(stop.id))));
   const unplaced = h("ul", { class: "stops" }, r.unplaced.map((goal) => h("li", { class: done.has(goal.id) ? "done" : "" },
     h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`, title: "Ohne Ort" }, "–"),
     h("label", { class: "txt" }, goal.text + (goal.optional ? " (optional)" : ""), h("span", { class: "q" }, goal.quest_name)),
-    h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(goal.id), onchange: (e) => {
-      e.target.checked ? done.add(goal.id) : done.delete(goal.id);
-      saveTicks("stops", done);
-      e.target.closest("li").classList.toggle("done", e.target.checked);
-    } }))));
-  box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte & Route"), controls, view, info,
-    h("div", { class: "muted small" }, summary),
-    r.stops.length ? list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
-    r.unplaced.length ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
-    r.unplaced.length ? unplaced : null));
+    tickBox(goal.id))));
+  const summary = `${r.stops.length} Stops · ca. ${r.length_m} m` + (app.order ? " · manuelle Reihenfolge" : " · automatisch (nächster Nachbar)");
+  return { controls, view, info, list, unplaced, done, summary, hasUnplaced: r.unplaced.length > 0 };
 }
+
+function renderRoute() {
+  if (app.mode === "route" && app.route && app.route.geo.available) renderRouteMode();
+  else renderRouteCard();
+}
+
+// Vorschau in der Planung: kleine Karte, Auswahl und Liste. "Route starten" öffnet den Routen-Modus.
+function renderRouteCard() {
+  const box = $("route");
+  const r = app.route;
+  if (!r.geo.available) {
+    box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte"),
+      h("p", { class: "muted" }, "Kartendaten fehlen. Sie werden mit „Daten aktualisieren“ geladen (einmalig, ca. 1 MB)."),
+      h("button", { class: "primary", onclick: updateData }, "Kartendaten laden")));
+    return;
+  }
+  const p = routeParts(r, false);
+  box.replaceChildren(h("div", { class: "card" },
+    h("div", { class: "section-head" }, h("h3", {}, "Karte & Route"),
+      h("span", { class: "head-actions" },
+        h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Exportieren"),
+        h("button", { class: "primary", onclick: startRoute }, "Route starten ▶"))),
+    p.controls, p.view, p.info, h("div", { class: "muted small" }, p.summary),
+    r.stops.length ? p.list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
+    p.hasUnplaced ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
+    p.hasUnplaced ? p.unplaced : null));
+  p.view.refit();
+}
+
+// Routen-Modus: große Karte, daneben die Stops mit Häkchen, Extract-Infos und die Packliste.
+async function startRoute() {
+  if (!app.selected.size) return;
+  if (!app.route) await loadRoute();
+  if (!app.route || !app.route.geo.available) {
+    alert("Kartendaten fehlen. Bitte zuerst „Daten aktualisieren“ ausführen.");
+    return;
+  }
+  app.mode = "route";
+  app.zoom = { z: 1, x: 0, y: 0 };
+  renderRoute();
+}
+
+function stopRoute() {
+  app.mode = "plan";
+  app.onTick = null;
+  app.zoom = { z: 1, x: 0, y: 0 };
+  $("routemode").hidden = true;
+  document.body.classList.remove("noscroll");
+  if (app.route) renderRouteCard();
+}
+
+function packPanel() {
+  if (!app.plan || !app.plan.packing.length) return null;
+  const checked = loadTicks("pack");
+  const rows = app.plan.packing.map((row) => h("li", {}, h("label", {},
+    h("input", { type: "checkbox", checked: checked.has(row.key), onchange: (e) => {
+      e.target.checked ? checked.add(row.key) : checked.delete(row.key);
+      saveTicks("pack", checked);
+      e.target.closest("li").querySelector(".what").classList.toggle("done", e.target.checked);
+    } }),
+    h("span", { class: "what" + (checked.has(row.key) ? " done" : "") }, h("span", { class: "count" }, `${row.count}× `), row.label,
+      row.fir ? h("span", { class: "fir" }, "FiR") : null,
+      h("span", { class: "for" }, `${SECTION_TITLES[row.section].split(" (")[0]} · ${row.quests.join(", ")}`)))));
+  return h("details", { class: "rm-pack" }, h("summary", {}, `Packliste (${rows.length})`), h("ul", { class: "pack" }, rows));
+}
+
+function renderRouteMode() {
+  const root = $("routemode");
+  const r = app.route;
+  const p = routeParts(r, true);
+  const total = r.stops.length + r.unplaced.length;
+  const bar = h("i", {});
+  const count = h("span", { class: "muted small" });
+  const updateProgress = (done) => {
+    const finished = [...r.stops, ...r.unplaced].filter((s) => done.has(s.id)).length;
+    bar.style.width = total ? `${(finished / total) * 100}%` : "0%";
+    count.textContent = `${finished} von ${total} erledigt`;
+  };
+  app.onTick = updateProgress;
+  updateProgress(p.done);
+
+  const side = h("aside", { class: "rm-side" },
+    h("div", { class: "rm-head" },
+      h("button", { class: "ghost", onclick: stopRoute, title: "Zurück zur Planung (Esc)" }, "← Planung"),
+      h("strong", {}, app.view.map.name), h("span", { class: "spacer" }),
+      h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Exportieren")),
+    h("div", { class: "rm-scroll" },
+      h("div", { class: "progress" }, h("div", { class: "bar" }, bar), count),
+      p.controls, p.info,
+      h("div", { class: "muted small" }, p.summary),
+      r.stops.length ? p.list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
+      p.hasUnplaced ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
+      p.hasUnplaced ? p.unplaced : null,
+      packPanel()));
+  const top = document.querySelector(".topbar").offsetHeight;
+  root.style.setProperty("--top", top + "px");
+  root.replaceChildren(h("div", { class: "rm-map" }, p.view), side);
+  root.hidden = false;
+  document.body.classList.add("noscroll");
+  p.view.refit();
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && app.mode === "route" && !document.querySelector("dialog[open]")) stopRoute();
+});
 
 function highlight(stopId, on) {
   for (const el of document.querySelectorAll(`.pin[data-stop="${CSS.escape(stopId)}"]`)) el.classList.toggle("hl", on);
