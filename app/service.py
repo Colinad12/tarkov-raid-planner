@@ -63,10 +63,20 @@ class Planner:
                 config.save(cfg, self.config_path)
         return found
 
+    def version(self):
+        """Commit date and hash, filled in by git archive when the zip is built. "dev" when run from the repository."""
+        try:
+            with open(os.path.join(self.root, "VERSION"), encoding="utf-8") as handle:
+                text = handle.read().strip()
+        except OSError:
+            return "dev"
+        return "dev" if not text or "$Format" in text else text
+
     def state(self):
         cfg = self.config()
         catalog = self.catalog()
         return {
+            "version": self.version(),
             "configured": cfg["pmc_level"] is not None and cfg["faction"] in ("USEC", "BEAR"),
             "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction")},
             "detected_log_dir": config.find_log_dir(),

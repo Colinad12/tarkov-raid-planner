@@ -1,0 +1,106 @@
+# Tarkov Raid Planner
+
+A small local tool for Escape from Tarkov. It reads **your own quest log files**, shows which quests you have for the
+map you are about to raid, lists the items you need to bring, shows the objectives on the map and suggests a route
+with extract conditions.
+
+It runs entirely on your PC. No account, no installer, no admin rights.
+
+> Unofficial fan tool, not affiliated with Battlestate Games. For personal, **non-commercial** use (see Credits).
+
+## Start
+
+1. Unzip the folder anywhere (any path works, also with spaces).
+2. Double-click **`start.bat`**. Your browser opens the planner at `http://127.0.0.1:8765/`.
+   If the browser does not open, type that address in yourself.
+3. Close the black window (or press Ctrl+C in it) to stop the planner.
+
+**No Python?** `start.bat` looks for a bundled Python (folder `python`), then for an installed Python 3.9 or newer.
+If it finds none it asks whether it may download a portable Python (about 11 MB) from python.org into the folder
+`python`. Nothing gets installed and no admin rights are needed.
+
+## First start
+
+A setup window asks for:
+
+- **Tarkov log folder.** It is searched automatically, usually `...\Battlestate Games\Escape from Tarkov\Logs`.
+  If it is not found, paste the path of your `Logs` folder (the one that contains folders like `log_2025.03.14_20-15-30_...`).
+- **PMC level**, **faction** (USEC or BEAR) and **game mode** (PvE or PvP).
+
+You can change all of it later under **Settings**.
+
+The game data (quests, maps, items) is already included. Click **Update data** to fetch the newest data from tarkov.dev
+after a game patch. That needs internet once, afterwards the planner works offline again.
+
+## How to use it
+
+1. Pick a **map** on the left. Every time you do, the planner re-reads your log (fast, only new files).
+2. The middle column lists the quests of that map, like the game's quest list:
+   - **Active** - accepted according to your log (or marked by you).
+   - **Available, not accepted** - prerequisites done and level fits, but the log has no "accepted" event.
+     These are either new quests or quests you finished before the oldest log file. Click **Done** on finished ones.
+   - **Probably not available yet** - need trader loyalty or story progress that the log cannot show.
+   - **Any location** - quests the game does not tie to one map.
+3. Tick the quests you want to take into this raid. **Select all active / Deselect all active** help.
+4. On the right you see the map with numbered stops, the items you need per quest and a packing list.
+   Choose a **spawn area** and an **extract**; the stops are ordered from spawn to extract (nearest neighbour).
+   Drag stops to change the order.
+5. Click **Start route** for the large map with the stops and checkboxes at the side. **Esc** goes back.
+6. **Export** saves a standalone HTML file (map, route, items) you can open on a second monitor. A copy goes to `export/`.
+
+Quest actions are in the `...` menu of each quest: Done, Active, Objectives done, Reset, Mark as any location,
+show prerequisites (and mark them all as done), wiki link.
+
+## What it cannot do (and why)
+
+- **Objective progress** (e.g. 3 of 5 kills) is not written to any log file, so the planner cannot know it. Use
+  **Objectives done** by hand if you like. A later hand-in in the log replaces your mark automatically.
+- **The log only goes back as far as the log folders you still have.** Quests you accepted or finished before that are
+  invisible, so mark them once (Done / Active).
+- **Story line quests** are not part of the public quest data and are not shown. Only trader quests are.
+- **Flare and money conditions of extracts** are mostly not in the data. The planner shows what the data has
+  (payments, switches, faction) and says so when it knows nothing.
+- It never reads the game's memory and never talks to the game. It only reads text log files.
+
+## Privacy
+
+- Your log files **stay on your PC**. They are never uploaded. Account ids and other log contents are not stored; only
+  quest ids, event types and times are.
+- The only network traffic: when you click **Update data** the planner downloads public files from `json.tarkov.dev`,
+  `raw.githubusercontent.com` and `assets.tarkov.dev`. It sends no personal data.
+- The planner listens on `127.0.0.1` only, so nobody else on your network can reach it.
+- Everything personal is in the folder **`user/`** (settings, your marks, parsed events). **Delete `user/` before you pass
+  this folder on to someone else.** It is created again on the next start.
+
+## Troubleshooting
+
+- **The window closes at once:** open a Command Prompt in the folder and type `start.bat`. The error stays visible.
+- **"Port in use":** the planner moves to the next free port and prints the address it uses.
+- **Blank page:** press Ctrl+F5. If it stays blank, make sure you opened the address from the black window.
+- **No log folder found:** paste the path in Settings. Check that it contains `log_...` folders with
+  `push-notifications_000.log` files.
+- **Map picture missing:** click **Update data** once (needs internet). The Lab, Labyrinth and Icebreaker have no
+  picture on tarkov.dev and show a coordinate grid instead.
+- **Quests look wrong after a patch:** click **Update data**. Brand-new quests can be missing from the data for a few days.
+
+## Files
+
+| Path | What |
+|---|---|
+| `start.bat` | starts the planner |
+| `web/`, `app/`, `server.py` | the program (plain HTML/JS and Python standard library, no extra packages) |
+| `data/` | game data and map pictures (`data/maps/ATTRIBUTION.txt` has the credits) |
+| `user/` | your personal files, created on first start |
+| `export/` | exported HTML plans |
+| `VERSION` | which version this copy is (shown next to the title) |
+| `cli.py` | optional command line for diagnostics |
+
+## Credits and licenses
+
+- Game data: [tarkov.dev](https://tarkov.dev) (JSON API at `json.tarkov.dev`), a community project by
+  [the-hideout](https://github.com/the-hideout). The coordinate conversion follows their map code (MIT license).
+- **Map pictures:** [Escape from Tarkov SVG Maps](https://github.com/the-hideout/tarkov-dev-svg-maps) by Shebuka and the
+  tarkov.dev community, licensed **CC BY-NC-SA 4.0** (attribution, non-commercial, share alike). The pictures were modified:
+  floors other than the ground level are hidden. Because of this license the planner must not be sold or used commercially.
+- The optional portable Python comes from python.org (Python Software Foundation license).
+- Escape from Tarkov is a trademark of Battlestate Games.

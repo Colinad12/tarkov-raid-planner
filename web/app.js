@@ -69,6 +69,7 @@ async function init() {
 async function refreshState() {
   app.state = await api("/api/state");
   const cfg = app.state.config;
+  $("version").textContent = app.state.version === "dev" ? "dev" : "v" + app.state.version;
   $("player").textContent = app.state.configured ? `${cfg.faction} · Level ${cfg.pmc_level} · ${cfg.mode.toUpperCase()}` : "";
   renderBanner();
 }

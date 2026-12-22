@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -96,6 +97,15 @@ class ServiceTests(Base):
                         {"pmc_level": 30, "faction": "BEAR", "mode": "xyz"}):
             with self.assertRaises(service.SetupError):
                 planner.setup(payload)
+
+    def test_version_label(self):
+        self.assertEqual(self.planner.version(), "dev")  # no VERSION file in the test root
+        path = os.path.join(self.root, "VERSION")
+        for content, expected in (("$Format:%cs$ $Format:%h$\n", "dev"), ("2026-12-22 abc1234\n", "2026-12-22 abc1234"), ("", "dev")):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(content)
+            self.assertEqual(self.planner.version(), expected)
+        self.assertEqual(self.planner.state()["version"], "dev")
 
     def test_state_before_and_after_setup(self):
         fresh = tempfile.TemporaryDirectory()
@@ -291,6 +301,19 @@ class ServiceTests(Base):
         view = planner.map_view("customs")
         self.assertFalse(view["log"]["found"])
         self.assertEqual(view["active"], [])
+
+
+class PortFallback(Base):
+    def test_busy_port_moves_to_the_next_free_one(self):
+        blocker = socket.socket()
+        self.addCleanup(blocker.close)
+        blocker.bind(("127.0.0.1", 0))
+        blocker.listen()
+        busy = blocker.getsockname()[1]
+        httpd = server.create_server(self.planner, busy)
+        self.addCleanup(httpd.server_close)
+        self.assertNotEqual(httpd.server_address[1], busy)
+        self.assertEqual(httpd.server_address[0], "127.0.0.1")
 
 
 class ServerTests(Base):
