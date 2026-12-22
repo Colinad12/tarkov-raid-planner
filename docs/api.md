@@ -104,12 +104,25 @@ ground-zero + ground-zero-21 (26), the-lab + the-lab-dark (6). Daraus ergeben si
 Ein Ziel, das 8 oder mehr Gruppen nennt (z. B. "irgendeine Karte"), bindet die Quest an keine Karte.
 `ground-zero-tutorial` wird ausgeblendet, Karten ohne Quests (z. B. Terminal) erscheinen nicht in der Auswahl.
 
-## Kartenbilder und Koordinaten-Umrechnung (für M4)
+## Kartenbilder und Koordinaten-Umrechnung
 
 Die JSON-Dateien enthalten **keine** Kartenbilder und keine Umrechnung Spiel -> Bild. Quelle dafür ist das Repo
 [the-hideout/tarkov-dev](https://github.com/the-hideout/tarkov-dev) (Lizenz MIT), Datei `src/data/maps.json`:
-je Karte `svgPath` (z. B. `https://assets.tarkov.dev/maps/svg/StreetsOfTarkov.svg`), `bounds`, `transform`,
-`coordinateRotation`, Stockwerks-Layer.
+je Karte `svgPath` (z. B. `https://assets.tarkov.dev/maps/svg/StreetsOfTarkov.svg`), `bounds`, `svgBounds`, `transform`,
+`coordinateRotation`, Stockwerks-Layer. `app/mapassets.py` lädt beides beim Aktualisieren nach `data/maps/`
+(`maps.json` + ein SVG je Karte + `ATTRIBUTION.txt`). Danach läuft die Karte offline.
+
+**Umrechnung** (aus `src/pages/map/index.jsx` von tarkov.dev, umgesetzt in `app/geo.py`, an Customs, Factory (90°),
+Interchange und Reserve visuell geprüft): Position `(x, y, z)` -> `lat = z, lng = x` -> Drehung um `coordinateRotation`
+(`x' = x*cos - y*sin`, `y' = x*sin + y*cos`) -> `px = t0*lng + t1`, `py = -t2*lat + t3`. Das Bild liegt zwischen den Ecken von
+`svgBounds` (sonst `bounds`). `bounds`-Einträge sind `[x, z]`-Paare. Als Anteil im Bild: `u = (px - px_min) / Breite`,
+`v = (py - py_min) / Höhe`. Es wird nur die Grundebene angezeigt (`svgLayer`), alle anderen obersten Gruppen werden ausgeblendet.
+
+**Karten ohne Bild:** Für The Lab, The Labyrinth und Icebreaker gibt es in `maps.json` Bounds und Transformation, aber kein
+SVG. Dort zeigt der Planer ein Koordinatenraster statt des Bildes, Marker und Route funktionieren trotzdem.
+
+**Spawn-Gegenden:** Die `zoneName`-Werte der Spawns sind GUIDs. Der Planer fasst die Spieler-Spawns deshalb in einem 3x3-Raster
+über das Kartenbild zusammen ("Oben links", "Mitte" ...).
 
 Die SVG-Karten stammen aus dem separaten Repo `the-hideout/tarkov-dev-svg-maps` (Autor u. a. Shebuka) und stehen unter
 **CC BY-NC-SA 4.0** (laut dessen README; eine LICENSE-Datei gibt es nicht). Das erlaubt die Weitergabe für

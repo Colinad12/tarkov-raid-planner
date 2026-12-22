@@ -70,7 +70,7 @@ def build_cache(raw, mode, lang):
             "raidDuration": entry.get("raidDuration"),
             "rotation": entry.get("coordinateToCardinalRotation"),
             "accessKeys": entry.get("accessKeys") or [],
-            "extracts": [_extract(e) for e in entry.get("extracts", [])],
+            "extracts": [_extract(e, lambda key: text("maps", key)) for e in entry.get("extracts", [])],
             "switches": [{k: s.get(k) for k in ("id", "name", "position", "switchType")}
                          for s in entry.get("switches", [])],
             "spawns": [{"position": s["position"], "zone": s.get("zoneName")} for s in entry.get("spawns", [])
@@ -109,8 +109,10 @@ def _as_dict(value):
     return {entry["id"]: entry for entry in value or []}
 
 
-def _extract(entry):
-    return {"id": entry["id"], "name": entry.get("name"), "faction": entry.get("faction"),
+def _extract(entry, text):
+    """"key" ist der interne Name (Quests verweisen per exitName darauf), "name" der übersetzte Anzeigename."""
+    return {"id": entry["id"], "key": entry.get("name"), "name": text(entry.get("name") or ""),
+            "faction": entry.get("faction"),
             "position": entry.get("position"), "switches": entry.get("switches") or [],
             "transferItem": entry.get("transferItem")}
 
@@ -151,9 +153,16 @@ def _collect_ids(value, item_table, used):
             _collect_ids(child, item_table, used)
 
 
-def update(cache_path, mode, lang, progress=print):
+def update(cache_path, mode, lang, progress=print, maps_dir=None):
+    """Lädt Spieldaten und (wenn maps_dir gesetzt) Kartenbilder. Ein Fehler bei den Bildern lässt die Daten gelten."""
     raw, stamps = fetch_all(mode, lang, progress)
     cache = build_cache(raw, mode, lang)
+    if maps_dir:
+        try:
+            from . import mapassets
+            mapassets.update(maps_dir, progress)
+        except Exception as error:  # Bilder sind nur Anzeige, die Planung funktioniert auch ohne
+            progress(f"  Kartenbilder konnten nicht geladen werden: {error}")
     cache["meta"]["upstream"] = {k: v for k, v in stamps.items() if v}
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     tmp = cache_path + ".tmp"

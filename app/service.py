@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from . import config, logparser, needs, profile, quests, tarkovdata
+from . import config, exporter, geo, logparser, mapassets, needs, profile, quests, route, tarkovdata
 
 TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Jäger", "Fence",
                 "Lightkeeper", "Ref", "BTR Driver", "BTR Fahrer"]
@@ -25,6 +25,7 @@ class Planner:
         self.profile_path = os.path.join(root, "user", "profile.json")
         self.log_cache_path = os.path.join(root, "user", "log_cache.json")
         self.cache_path = os.path.join(root, "data", "cache.json")
+        self.maps_dir = os.path.join(root, "data", "maps")
         self._lock = threading.RLock()
         self._catalog = None
         self._catalog_stamp = None
@@ -68,6 +69,7 @@ class Planner:
             "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction")},
             "detected_log_dir": config.find_log_dir(),
             "has_data": catalog is not None,
+            "has_maps": bool(mapassets.load(self.maps_dir)),
             "data": ({k: self._meta["meta"].get(k) for k in ("mode", "lang", "fetched_at")} if catalog else None),
         }
 
@@ -211,6 +213,141 @@ class Planner:
                                       "key": f"{row['section']}:{'|'.join(row['alts'])}:{int(row['fir'])}"})
         return result
 
+    # --- Karte und Route --------------------------------------------------------------------------------------
+
+    def _geo(self, group):
+        meta = mapassets.load(self.maps_dir).get(group)
+        return (geo.MapGeo(meta), meta) if meta and meta.get("bounds") else (None, None)
+
+    @staticmethod
+    def _point(mapgeo, x, z):
+        u, v = mapgeo.project(x, z)
+        outside = not (0 <= u <= 1 and 0 <= v <= 1)
+        return {"x": x, "z": z, "u": min(1, max(0, u)), "v": min(1, max(0, v)), "outside": outside}
+
+    def _stops(self, catalog, tasks, group, mapgeo):
+        """Ein Stop je Ziel mit Position auf dieser Karte. Mehrere Punkte eines Ziels sind Alternativen."""
+        stops = []
+        for index, task in enumerate(tasks):
+            for objective in task["objectives"]:
+                raw = [z["position"] for z in objective.get("zones", []) if catalog.group_of.get(z["map"]) == group]
+                for spot in objective.get("spots", []):
+                    if catalog.group_of.get(spot["map"]) == group:
+                        raw += spot["positions"]
+                seen, points = set(), []
+                for position in raw:  # dieselbe Position auf Karten-Varianten (z. B. Ground Zero / 21+) nur einmal
+                    key = (round(position["x"]), round(position["z"]))
+                    if key not in seen:
+                        seen.add(key)
+                        points.append(self._point(mapgeo, position["x"], position["z"]))
+                if points:
+                    stops.append({"id": f"{task['id']}:{objective['id']}", "quest": task["id"], "quest_name": task["name"],
+                                  "text": objective["description"], "type": objective["type"],
+                                  "optional": bool(objective.get("optional")), "color": index % 8, "points": points})
+        return stops
+
+    def _extracts(self, catalog, group, mapgeo, tasks):
+        maps = [m for m in catalog.maps.values() if catalog.group_of[m["id"]] == group]
+        variants = [m for m in maps if m["extracts"]]
+        required = {}
+        for task in tasks:
+            for objective in task["objectives"]:
+                if objective["type"] == "extract" and objective.get("exitName"):
+                    required.setdefault(objective["exitName"], []).append(task["name"])
+        result = []
+        for entry in variants:
+            switches = {s["id"]: s for s in entry["switches"]}
+            for extract in entry["extracts"]:
+                if not extract.get("position") or extract.get("faction") not in ("pmc", "shared", None):
+                    continue
+                conditions = []
+                if extract.get("faction") == "shared":
+                    conditions.append("Gemeinsamer Extract (auch für Scavs)")
+                if extract.get("faction") is None:
+                    conditions.append("Fraktion in den Daten nicht angegeben")
+                switch_points = []
+                for switch_id in extract.get("switches") or []:
+                    switch = switches.get(switch_id)
+                    if switch and switch.get("position"):
+                        name = switch["name"].replace("switch_", "", 1).replace("_", " ")
+                        conditions.append(f"Schalter nötig: {name}")
+                        switch_points.append({"name": name, **self._point(mapgeo, switch["position"]["x"], switch["position"]["z"])})
+                transfer = extract.get("transferItem")
+                if transfer:
+                    item = catalog.items.get(transfer["item"], {}).get("name", transfer["item"])
+                    conditions.append(f"Abgabe nötig: {transfer.get('count', 1)}× {item}")
+                label = extract["name"] + (f" ({entry['name']})" if len(variants) > 1 else "")
+                result.append({"id": extract["id"], "label": label, "faction": extract.get("faction"),
+                               "conditions": conditions, "switch_points": switch_points,
+                               "required_by": required.get(extract.get("key"), []),
+                               **self._point(mapgeo, extract["position"]["x"], extract["position"]["z"])})
+        return sorted(result, key=lambda e: e["label"].lower())
+
+    def route_view(self, group, quest_ids, spawn_key=None, extract_id=None, order=None):
+        """Karte, Stops, Spawn-Gegenden und Extracts. Die Reihenfolge kommt aus Nearest-Neighbour oder aus `order`."""
+        catalog = self.catalog()
+        if catalog is None or group not in dict(catalog.map_choices()):
+            return None
+        mapgeo, meta = self._geo(group)
+        if mapgeo is None:
+            return {"geo": {"available": False}, "stops": [], "spawn_areas": [], "extracts": [], "spawn": None,
+                    "extract": None, "length_m": 0}
+        tasks = [catalog.tasks[q] for q in quest_ids if q in catalog.tasks]
+        stops = {s["id"]: s for s in self._stops(catalog, tasks, group, mapgeo)}
+        extracts = self._extracts(catalog, group, mapgeo, tasks)
+        spawns = [s for m in catalog.maps.values() if catalog.group_of[m["id"]] == group for s in m["spawns"]]
+        areas = route.spawn_areas(spawns, mapgeo.project)
+        extract = next((e for e in extracts if e["id"] == extract_id), None)
+        if extract is None and extract_id is None:  # nicht gewählt (anders als "" = bewusst keiner): Quest-Pflicht vorschlagen
+            wanted = [e for e in extracts if e["required_by"]]
+            extract = wanted[0] if len(wanted) == 1 else None
+        area = next((a for a in areas if a["key"] == spawn_key), None)
+        start = (area["x"], area["z"]) if area else None
+        end = (extract["x"], extract["z"]) if extract else None
+        if order:  # manuelle Reihenfolge (Drag & Drop): jeder Stop wird an seinem nächstgelegenen Punkt besucht
+            ids = [i for i in order if i in stops] + [i for i in stops if i not in order]
+            ordered, here = [], start
+            for stop_id in ids:
+                points = stops[stop_id]["points"]
+                point = points[0] if here is None else min(points, key=lambda p: route.distance(here, (p["x"], p["z"])))
+                ordered.append((stops[stop_id], point))
+                here = (point["x"], point["z"])
+        else:
+            ordered = route.order_stops([{**s, "points": [(p["x"], p["z"]) for p in s["points"]]} for s in stops.values()],
+                                        start, end)
+            ordered = [(stops[s["id"]], next(p for p in stops[s["id"]]["points"] if (p["x"], p["z"]) == pt))
+                       for s, pt in ordered]
+        result_stops = [{**{k: v for k, v in s.items()}, "n": n, "visit": {"u": p["u"], "v": p["v"]}}
+                        for n, (s, p) in enumerate(ordered, 1)]
+        image = f"/maps/{meta['svg']}" if meta.get("svg") else None
+        return {"geo": {"available": True, "image": image, "aspect": mapgeo.aspect}, "stops": result_stops,
+                "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
+                "extract": extract["id"] if extract else None,
+                "length_m": round(route.total_length([(s, (p["x"], p["z"])) for s, p in ordered], start, end))}
+
+    def export_html(self, group, quest_ids, spawn_key=None, extract_id=None, order=None):
+        """Baut die eigenständige HTML-Datei und legt eine Kopie in export/ ab. Gibt (Dateiname, HTML) zurück."""
+        catalog = self.catalog()
+        plan = self.plan(group, quest_ids)
+        view = self.route_view(group, quest_ids, spawn_key, extract_id, order)
+        if catalog is None or plan is None or view is None or not view["geo"]["available"]:
+            raise SetupError("Kartendaten fehlen. Bitte zuerst „Daten aktualisieren“ ausführen.")
+        meta = mapassets.load(self.maps_dir)[group]
+        image = None
+        if meta.get("svg"):
+            with open(os.path.join(self.maps_dir, meta["svg"]), "rb") as handle:
+                image = handle.read()
+        document = exporter.render({
+            "title": catalog.group_names[group], "generated": time.strftime("%d.%m.%Y %H:%M"), "image_bytes": image,
+            "aspect": view["geo"]["aspect"], "route": view, "plan": plan,
+            "spawn": next((a for a in view["spawn_areas"] if a["key"] == view["spawn"]), None),
+            "extract": next((e for e in view["extracts"] if e["id"] == view["extract"]), None)})
+        filename = f"raid-{group}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+        os.makedirs(os.path.join(self.root, "export"), exist_ok=True)
+        with open(os.path.join(self.root, "export", filename), "w", encoding="utf-8") as handle:
+            handle.write(document)
+        return filename, document
+
     @staticmethod
     def _on_map(catalog, objective, group):
         groups = catalog.objective_groups(objective)
@@ -251,6 +388,7 @@ class Planner:
     def update_data(self):
         cfg = self.config()
         with self._lock:
-            cache = tarkovdata.update(self.cache_path, cfg["mode"], cfg["lang"], progress=lambda _: None)
+            cache = tarkovdata.update(self.cache_path, cfg["mode"], cfg["lang"], progress=lambda _: None,
+                                      maps_dir=self.maps_dir)
         self._catalog = None
         return {"quests": len(cache["tasks"]), "maps": len(cache["maps"]), "items": len(cache["items"])}

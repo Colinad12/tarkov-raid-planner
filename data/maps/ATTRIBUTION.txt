@@ -1,0 +1,13 @@
+Kartenbilder und Karten-Metadaten
+================================
+
+Die SVG-Karten in diesem Ordner stammen aus dem Projekt "Escape from Tarkov SVG Maps"
+(https://github.com/the-hideout/tarkov-dev-svg-maps) der tarkov.dev-Community, Autoren u. a. Shebuka.
+Lizenz: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Das heisst: Nutzung und Weitergabe nur nicht-kommerziell, mit dieser Namensnennung, und Bearbeitungen unter
+derselben Lizenz. Die Dateien wurden bearbeitet: Stockwerke ausser der Grundebene sind per CSS ausgeblendet.
+
+Bounds, Transformation und Drehung in maps.json stammen aus https://github.com/the-hideout/tarkov-dev (MIT-Lizenz).
+Spieldaten: https://tarkov.dev. Escape from Tarkov ist eine Marke von Battlestate Games.

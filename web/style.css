@@ -72,6 +72,38 @@ details.group > summary { cursor: pointer; color: var(--muted); margin: 14px 0 6
 .pack .done { text-decoration: line-through; color: var(--muted); }
 .pack .for { color: var(--muted); font-size: 12.5px; display: block; }
 
+/* Karte und Route */
+.route-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 8px; }
+.route-controls label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-width: 150px; }
+.route-controls select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; }
+.mapview { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #0d0f12; touch-action: none; cursor: grab; }
+.mapview.dragging { cursor: grabbing; }
+.mapbox { position: relative; width: 100%; transform-origin: 0 0; --inv: 1; }
+.mapbox img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.mapbox .grid { position: absolute; inset: 0; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 10% 10%; }
+.mapbox svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mapbox svg.lines polyline { fill: none; stroke: #fff; stroke-opacity: .9; stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.mapbox svg.lines polyline.shadow { stroke: #000; stroke-opacity: .6; stroke-width: 5; stroke-dasharray: none; }
+.pin { position: absolute; transform: translate(-50%, -50%) scale(var(--inv)); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #111; border: 2px solid #000; width: 24px; height: 24px; }
+.pin.alt { width: 12px; height: 12px; opacity: .75; font-size: 0; }
+.pin.extract { border-radius: 4px; background: var(--accent-2); color: #fff; width: 26px; height: 26px; }
+.pin.spawn { border-radius: 4px; background: var(--info); color: #fff; width: 26px; height: 26px; }
+.pin.switch { background: #fff; width: 14px; height: 14px; border-radius: 2px; font-size: 0; }
+.pin.hl { outline: 3px solid #fff; z-index: 5; }
+.pin.outside { border-style: dashed; }
+.map-tools { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; z-index: 6; }
+.stops { list-style: none; margin: 8px 0 0; padding: 0; }
+.stops li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.stops li.dragover { border-top: 2px solid var(--accent); }
+.stops li.done .txt { text-decoration: line-through; color: var(--muted); }
+.stops .handle { cursor: grab; color: var(--muted); user-select: none; flex: none; padding: 0 2px; }
+.stops .num { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #000; color: #111; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.stops .txt { flex: 1; overflow-wrap: anywhere; }
+.stops .txt .q { display: block; color: var(--muted); font-size: 12.5px; }
+.stops input { accent-color: var(--accent); width: 17px; height: 17px; flex: none; margin-top: 3px; }
+.extract-info { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); font-size: 14px; }
+.extract-info ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px; width: min(480px, 92vw); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog label { display: block; margin: 10px 0; }

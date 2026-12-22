@@ -90,7 +90,7 @@ def cmd_update(cfg, args):
     mode = args.mode or cfg["mode"]
     print(f"Hole Daten ({mode}, {cfg['lang']}) von {tarkovdata.BASE} ...")
     started = time.perf_counter()
-    cache = tarkovdata.update(CACHE_PATH, mode, cfg["lang"])
+    cache = tarkovdata.update(CACHE_PATH, mode, cfg["lang"], maps_dir=os.path.join(config.DATA_DIR, "maps"))
     size = os.path.getsize(CACHE_PATH) / 1024 / 1024
     print(f"Fertig in {time.perf_counter() - started:.1f} s: {len(cache['tasks'])} Quests, {len(cache['maps'])} Karten, "
           f"{len(cache['items'])} Items, data/cache.json = {size:.1f} MB")

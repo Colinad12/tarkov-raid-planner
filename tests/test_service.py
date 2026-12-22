@@ -25,13 +25,27 @@ def make_cache():
         return {"id": tid, "name": "Quest " + tid, "trader": "tr", "minPlayerLevel": level, "failOn": [],
                 "taskRequirements": [{"task": r, "status": ["complete"]} for r in reqs],
                 "objectives": objectives or [objective("visit")], **extra}
+    def zoned(oid, x, z):
+        return {**objective("visit"), "id": oid, "description": f"Ort {oid}", "zones": [{"map": CUSTOMS, "position": {"x": x, "y": 0, "z": z}}]}
+
     tasks = {t["id"]: t for t in (
         task("a"), task("b", ["a"]), task("c", ["b"]), task("high", level=60),
         task("pack", objectives=[objective("plantItem", items=["i1"], count=2)]),
         task("anywhere", objectives=[{"id": "o", "type": "giveItem", "description": "gib", "items": ["i1"], "count": 1}]),
+        task("route1", objectives=[zoned("far", 90, 50), zoned("near", 10, 50),
+                                   {**objective("extract"), "id": "ex", "description": "Extrahiere", "exitName": "ex_gate"}]),
     )}
+    point = lambda x, z: {"x": x, "y": 0, "z": z}
+    extracts = [
+        {"id": "e1", "key": "ex_gate", "name": "Tor", "faction": "pmc", "position": point(95, 50), "switches": [], "transferItem": None},
+        {"id": "e2", "key": "ex_scav", "name": "Scav-Loch", "faction": "scav", "position": point(5, 5), "switches": [], "transferItem": None},
+        {"id": "e3", "key": "ex_pay", "name": "Bezahlt", "faction": "shared", "position": point(50, 95), "switches": ["s1"],
+         "transferItem": {"item": "i1", "count": 3}},
+    ]
+    spawns = [{"position": point(5, 50), "zone": "z1"}, {"position": point(8, 52), "zone": "z2"}, {"position": point(95, 95), "zone": "z3"}]
     return {"meta": {"mode": "pve", "lang": "de", "fetched_at": "2026-12-22T12:00:00"},
-            "maps": {CUSTOMS: {"id": CUSTOMS, "normalizedName": "customs", "name": "Customs", "extracts": [], "accessKeys": []}},
+            "maps": {CUSTOMS: {"id": CUSTOMS, "normalizedName": "customs", "name": "Customs", "extracts": extracts, "spawns": spawns,
+                               "switches": [{"id": "s1", "name": "switch_power_lever", "position": point(60, 60)}], "accessKeys": []}},
             "tasks": tasks, "items": {"i1": {"name": "Marker"}}, "traders": {"tr": {"name": "Prapor"}}}
 
 
@@ -43,6 +57,12 @@ class Base(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "data"))
         with open(os.path.join(self.root, "data", "cache.json"), "w", encoding="utf-8") as handle:
             json.dump(make_cache(), handle)
+        os.makedirs(os.path.join(self.root, "data", "maps"))
+        with open(os.path.join(self.root, "data", "maps", "maps.json"), "w", encoding="utf-8") as handle:
+            json.dump({"customs": {"bounds": [[0, 0], [100, 100]], "svgBounds": None, "transform": [1, 0, 1, 0],
+                                   "coordinateRotation": 0, "svg": "customs.svg", "viewBox": [0, 0, 100, 100]}}, handle)
+        with open(os.path.join(self.root, "data", "maps", "customs.svg"), "w", encoding="utf-8") as handle:
+            handle.write("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100'/></svg>")
         self.logs = os.path.join(self.root, "Logs")
         self.push = self.write_session("2025.03.13_16-47-52", chat("2025-03-13 20:00:00.000", 10, "b", "description", 100))
         self.planner = service.Planner(self.root)
@@ -84,7 +104,7 @@ class ServiceTests(Base):
         view = self.planner.map_view("customs")
         self.assertEqual(self.ids(view["active"]), ["b"])
         self.assertEqual(view["active"][0]["source"], "log")
-        self.assertEqual(sorted(self.ids(view["available"])), ["pack"])  # a ist abgeleitet erledigt, c gesperrt, high zu hoch
+        self.assertEqual(sorted(self.ids(view["available"])), ["pack", "route1"])  # a abgeleitet erledigt, c gesperrt, high zu hoch
         self.assertEqual(view["hidden"], {"done": 1, "locked": 1, "level": 1})
         self.assertEqual(self.ids(view["anywhere_available"]), ["anywhere"])
         self.assertTrue(view["log"]["found"])
@@ -140,6 +160,53 @@ class ServiceTests(Base):
         self.assertEqual([(r["section"], r["count"]) for r in plan["packing"]], [("bring", 2)])  # HÃ¤ndler-Abgabe nicht gepackt
         self.assertIsNone(self.planner.plan("gibtsnicht", []))
 
+    def test_route_orders_nearest_first_and_projects_to_image(self):
+        route = self.planner.route_view("customs", ["route1"])
+        self.assertTrue(route["geo"]["available"])
+        self.assertEqual(route["geo"]["image"], "/maps/customs.svg")
+        near = route["stops"][0]
+        self.assertEqual((near["text"], near["n"]), ("Ort near", 1))  # ohne Spawn beginnt es fern vom Extract (Tor bei x=95)
+        self.assertEqual((near["points"][0]["u"], near["points"][0]["v"]), (0.1, 0.5))
+
+    def test_route_with_spawn_and_extract(self):
+        areas = {a["label"]: a for a in self.planner.route_view("customs", ["route1"])["spawn_areas"]}
+        self.assertEqual(areas["Links"]["count"], 2)
+        route = self.planner.route_view("customs", ["route1"], spawn_key=areas["Links"]["key"], extract_id="e1")
+        self.assertEqual([s["text"] for s in route["stops"]], ["Ort near", "Ort far"])
+        self.assertEqual(route["extract"], "e1")
+        self.assertGreater(route["length_m"], 80)
+
+    def test_extract_list_conditions_and_required_extract(self):
+        route = self.planner.route_view("customs", ["route1"])
+        extracts = {e["label"]: e for e in route["extracts"]}
+        self.assertNotIn("Scav-Loch", extracts)  # Scav-Extracts sind für PMCs nicht wählbar
+        self.assertEqual(extracts["Tor"]["required_by"], ["Quest route1"])
+        self.assertEqual(route["extract"], "e1")  # genau ein Pflicht-Extract wird vorgeschlagen
+        self.assertIn("Schalter nötig: power lever", extracts["Bezahlt"]["conditions"])
+        self.assertIn("Abgabe nötig: 3× Marker", extracts["Bezahlt"]["conditions"])
+        self.assertEqual(len(extracts["Bezahlt"]["switch_points"]), 1)
+        self.assertEqual(extracts["Tor"]["conditions"], [])
+        self.assertEqual(self.planner.route_view("customs", ["route1"], extract_id="")["extract"], None)  # bewusst keiner
+
+    def test_manual_order_is_kept(self):
+        order = ["route1:far", "route1:near"]
+        route = self.planner.route_view("customs", ["route1"], order=order)
+        self.assertEqual([s["id"] for s in route["stops"]], order)
+        self.assertEqual([s["n"] for s in route["stops"]], [1, 2])
+
+    def test_route_without_map_files(self):
+        os.remove(os.path.join(self.root, "data", "maps", "maps.json"))
+        self.assertEqual(self.planner.route_view("customs", ["route1"])["geo"], {"available": False})
+        with self.assertRaises(service.SetupError):
+            self.planner.export_html("customs", ["route1"])
+
+    def test_export_writes_file_and_returns_html(self):
+        filename, document = self.planner.export_html("customs", ["route1", "pack"], order=["route1:far", "route1:near"])
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "export", filename)))
+        self.assertIn("Raid-Plan · Customs", document)
+        self.assertLess(document.index("Ort far"), document.index("Ort near"))
+        self.assertNotIn("<script", document)
+
     def test_missing_log_dir_degrades_gracefully(self):
         self.planner.setup({"pmc_level": 42, "faction": "BEAR", "mode": "pve", "log_dir": ""})
         planner = service.Planner(self.root)
@@ -189,6 +256,25 @@ class ServerTests(Base):
             response.read()
             self.assertTrue(response.getheader("Content-Type").startswith(expected), path)
         conn.close()
+
+    def test_map_images_route_and_export_endpoints(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/maps/customs.svg")
+        response = conn.getresponse()
+        body = response.read()
+        self.assertEqual((response.status, response.getheader("Content-Type")), (200, "image/svg+xml"))
+        self.assertIn(b"<svg", body)
+        conn.close()
+        for path in ("/maps/../maps.json", "/maps/..%2fmaps.json", "/maps/nope.svg", "/maps/maps.json"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+        headers = {"X-Planner": "1"}
+        status, data = self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"], "spawn": None, "extract": None}, headers)
+        self.assertEqual((status, len(json.loads(data)["stops"])), (200, 2))
+        status, data = self.request("POST", "/api/export", {"map": "customs", "quests": ["route1"]}, headers)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(data)["filename"].endswith(".html"))
+        self.assertEqual(self.request("POST", "/api/route", {"map": "gibtsnicht", "quests": []}, headers)[0], 404)
+        self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # ohne Header
 
     def test_foreign_host_is_rejected(self):
         status, _ = self.request("GET", "/api/state", headers={"Host": "evil.example.com"})

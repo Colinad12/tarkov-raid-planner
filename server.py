@@ -114,6 +114,14 @@ def make_handler(planner):
             if path == "/api/plan":
                 result = planner.plan(body.get("map"), [q for q in body.get("quests", []) if isinstance(q, str)])
                 return self._send(200, result) if result else self._send(404, {"error": "Karte oder Daten fehlen"})
+            if path in ("/api/route", "/api/export"):
+                args = (body.get("map"), [q for q in body.get("quests", []) if isinstance(q, str)], body.get("spawn"),
+                        body.get("extract"), [s for s in body.get("order") or [] if isinstance(s, str)])
+                if path == "/api/export":
+                    filename, document = planner.export_html(*args)
+                    return self._send(200, {"filename": filename, "html": document})
+                result = planner.route_view(*args)
+                return self._send(200, result) if result else self._send(404, {"error": "Karte oder Daten fehlen"})
             if path == "/api/override":
                 planner.set_override(body.get("quest"), body.get("state"))
                 return self._send(200, {"ok": True})
@@ -127,8 +135,11 @@ def make_handler(planner):
         def _static(self, path):
             if path in ("", "/"):
                 path = "/index.html"
-            full = os.path.realpath(os.path.join(WEB_DIR, path.lstrip("/")))
-            if not full.startswith(os.path.realpath(WEB_DIR) + os.sep) or not os.path.isfile(full):
+            base = WEB_DIR
+            if path.startswith("/maps/") and path.endswith(".svg"):  # Kartenbilder liegen in data/maps
+                base, path = planner.maps_dir, path[len("/maps"):]
+            full = os.path.realpath(os.path.join(base, path.lstrip("/")))
+            if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
                 return self._send(404, {"error": "Nicht gefunden"})
             with open(full, "rb") as handle:
                 data = handle.read()

@@ -42,7 +42,11 @@ const HIDDEN_LABELS = {
   other_faction: "andere Fraktion", failed: "fehlgeschlagen",
 };
 
-const app = { state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false };
+const app = {
+  state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false,
+  route: null, order: null, spawn: null, extract: null, zoom: { z: 1, x: 0, y: 0 },
+};
+const PALETTE = ["#e6b422", "#4fb3ff", "#ff6b6b", "#7ddc7d", "#c58bff", "#ff9f43", "#3dd6d0", "#f78fb3"];
 
 // --- Start --------------------------------------------------------------------------------------------------
 
@@ -115,8 +119,17 @@ async function loadMap(key) {
   $("log-stand").textContent = log.found ? `Log-Stand: ${log.stand_text || "–"} (${log.ms} ms)` : "Log-Stand: kein Logordner gefunden";
   const known = new Set([...app.view.active, ...app.view.available, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
   app.selected = new Set(store.get("sel:" + key, []).filter((id) => known.has(id)));
+  const saved = store.get("route:" + key, {});
+  app.spawn = saved.spawn || null;
+  app.extract = saved.extract || null;
   renderQuests();
-  await loadPlan();
+  await refreshRight();
+}
+
+// Karte/Route und Items neu laden. Eine neue Auswahl verwirft die manuelle Reihenfolge.
+async function refreshRight() {
+  app.order = null;
+  await Promise.all([loadPlan(), loadRoute()]);
 }
 
 // --- Missionsliste ------------------------------------------------------------------------------------------
@@ -211,14 +224,14 @@ async function fillPreds(id, box) {
 function selectionChanged() {
   store.set("sel:" + app.mapKey, [...app.selected]);
   renderQuests();
-  loadPlan();
+  refreshRight();
 }
 
 async function loadPlan() {
   const box = $("result");
   if (!app.selected.size) {
     app.plan = null;
-    box.replaceChildren(h("p", { class: "muted" }, "Hake Missionen an, dann erscheinen hier Items und Packliste."));
+    box.replaceChildren(h("p", { class: "muted" }, "Hake Missionen an, dann erscheinen hier Karte, Route, Items und Packliste."));
     return;
   }
   try {
@@ -238,18 +251,9 @@ function needLine(need) {
     need.fir ? h("span", { class: "fir" }, "FiR") : null, need.optional ? h("span", { class: "muted" }, " (optional)") : null);
 }
 
-// Abgehakte Packliste gilt nur für den aktuellen Log-Stand: Nach einer neuen Runde (neuer Log-Eintrag) beginnt sie leer.
-function loadPackChecked() {
-  const saved = store.get("pack:" + app.mapKey, {});
-  return new Set(saved.stand === app.view.log.stand ? saved.keys : []);
-}
-function savePackChecked(checked) {
-  store.set("pack:" + app.mapKey, { stand: app.view.log.stand, keys: [...checked] });
-}
-
 function renderPlan() {
   const plan = app.plan;
-  const packChecked = loadPackChecked();
+  const packChecked = loadTicks("pack");
   const nodes = [];
   if (plan.access.length) {
     nodes.push(h("div", { class: "card" }, h("h3", {}, "Kartenzugang"), plan.access.map(needLine)));
@@ -276,7 +280,7 @@ function renderPlan() {
     return h("li", {}, h("label", {},
       h("input", { type: "checkbox", checked: done, onchange: (e) => {
         e.target.checked ? packChecked.add(row.key) : packChecked.delete(row.key);
-        savePackChecked(packChecked);
+        saveTicks("pack", packChecked);
         e.target.closest("li").querySelector(".what").classList.toggle("done", e.target.checked);
       } }),
       h("span", { class: "what" + (done ? " done" : "") },
@@ -286,6 +290,198 @@ function renderPlan() {
   nodes.push(h("div", { class: "card" }, h("h3", {}, "Packliste"),
     rows.length ? h("ul", { class: "pack" }, rows) : h("p", { class: "muted small" }, "Für diese Auswahl muss nichts mitgenommen werden.")));
   $("result").replaceChildren(...nodes);
+}
+
+// --- Karte & Route ------------------------------------------------------------------------------------------
+
+function routeBody() {
+  return { map: app.mapKey, quests: [...app.selected], spawn: app.spawn, extract: app.extract, order: app.order };
+}
+
+async function loadRoute() {
+  const box = $("route");
+  if (!app.selected.size) { app.route = null; box.replaceChildren(); return; }
+  try {
+    app.route = await api("/api/route", routeBody());
+  } catch (error) {
+    box.replaceChildren(h("p", { class: "error" }, error.message));
+    return;
+  }
+  renderRoute();
+}
+
+function routeSettingsChanged() {
+  store.set("route:" + app.mapKey, { spawn: app.spawn, extract: app.extract });
+  app.order = null; // neuer Start oder Ausgang: Reihenfolge wird neu berechnet
+  loadRoute();
+}
+
+// Abgehakte Stops und Packliste gelten nur für den aktuellen Log-Stand: Nach einer neuen Runde beginnen sie leer.
+function loadTicks(kind) {
+  const saved = store.get(`${kind}:${app.mapKey}`, {});
+  return new Set(saved.stand === app.view.log.stand ? saved.keys : []);
+}
+function saveTicks(kind, checked) {
+  store.set(`${kind}:${app.mapKey}`, { stand: app.view.log.stand, keys: [...checked] });
+}
+
+function pin(point, cls, text, title, color, stopId) {
+  return h("span", {
+    class: `pin ${cls}${point.outside ? " outside" : ""}`, title, "data-stop": stopId,
+    style: `left:${point.u * 100}%;top:${point.v * 100}%` + (color ? `;background:${color}` : ""),
+  }, text);
+}
+
+function linesOverlay(path) {
+  if (path.length < 2) return null;
+  const holder = document.createElement("div");
+  // Nur Zahlen aus dem Server, daher unkritisch.
+  const points = path.map((p) => `${Number(p.u).toFixed(4)},${Number(p.v).toFixed(4)}`).join(" ");
+  holder.innerHTML = `<svg class="lines" viewBox="0 0 1 1" preserveAspectRatio="none"><polyline class="shadow" points="${points}"/><polyline points="${points}"/></svg>`;
+  return holder.firstChild;
+}
+
+function renderRoute() {
+  const box = $("route");
+  const r = app.route;
+  if (!r.geo.available) {
+    box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte"),
+      h("p", { class: "muted" }, "Kartendaten fehlen. Sie werden mit „Daten aktualisieren“ geladen (einmalig, ca. 1 MB)."),
+      h("button", { class: "primary", onclick: updateData }, "Kartendaten laden")));
+    return;
+  }
+  const spawn = r.spawn_areas.find((a) => a.key === r.spawn);
+  const extract = r.extracts.find((x) => x.id === r.extract);
+
+  const spawnSelect = h("select", { onchange: (e) => { app.spawn = e.target.value || null; routeSettingsChanged(); } },
+    h("option", { value: "" }, "automatisch"),
+    r.spawn_areas.map((a) => h("option", { value: a.key, selected: a.key === r.spawn }, `${a.label} (${a.count} Spawns)`)));
+  const extractSelect = h("select", { onchange: (e) => { app.extract = e.target.value; routeSettingsChanged(); } },
+    h("option", { value: "" }, "keiner gewählt"),
+    r.extracts.map((x) => h("option", { value: x.id, selected: x.id === r.extract }, x.label + (x.conditions.length ? " ⚠" : ""))));
+  const controls = h("div", { class: "route-controls" },
+    h("label", {}, "Spawn-Gegend", spawnSelect), h("label", {}, "Extract", extractSelect),
+    app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Reihenfolge neu berechnen") : null,
+    h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Als HTML exportieren"));
+
+  const pins = [];
+  if (spawn) pins.push(pin(spawn, "spawn", "S", "Spawn: " + spawn.label));
+  for (const stop of r.stops) {
+    stop.points.forEach((p, i) => pins.push(pin(p, i === 0 ? "" : "alt", i === 0 ? stop.n : "", stop.text, PALETTE[stop.color], stop.id)));
+  }
+  if (extract) {
+    pins.push(pin(extract, "extract", "E", "Extract: " + extract.label));
+    extract.switch_points.forEach((p) => pins.push(pin(p, "switch", "", "Schalter: " + p.name)));
+  }
+  const path = [spawn, ...r.stops.map((s) => s.visit), extract].filter(Boolean);
+  const mapBox = h("div", { class: "mapbox", style: `aspect-ratio:${r.geo.aspect}` },
+    r.geo.image ? h("img", { src: r.geo.image, alt: "Karte" }) : h("div", { class: "grid" }), linesOverlay(path), pins);
+  const view = h("div", { class: "mapview" }, mapBox, h("div", { class: "map-tools" },
+    h("button", { class: "small", title: "Vergrößern", onclick: () => zoomBy(mapBox, view, 1.5) }, "+"),
+    h("button", { class: "small", title: "Verkleinern", onclick: () => zoomBy(mapBox, view, 1 / 1.5) }, "−"),
+    h("button", { class: "small", title: "Ansicht zurücksetzen", onclick: () => { app.zoom = { z: 1, x: 0, y: 0 }; applyZoom(mapBox, view); } }, "⟲")));
+  enableMapGestures(mapBox, view);
+  applyZoom(mapBox, view);
+
+  const info = h("div", { class: "extract-info" });
+  if (extract) {
+    info.append(h("strong", {}, "Extract: " + extract.label),
+      extract.required_by.length ? h("div", { class: "muted small" }, "Verlangt von: " + extract.required_by.join(", ")) : null,
+      h("ul", {}, (extract.conditions.length ? extract.conditions
+        : ["Keine besondere Bedingung in den Daten (Flare und Geld sind dort nicht erfasst)"]).map((c) => h("li", {}, c))));
+  } else {
+    info.append(h("span", { class: "muted" }, "Wähle einen Extract, dann erscheinen hier seine Bedingungen."));
+  }
+
+  const done = loadTicks("stops");
+  const list = h("ul", { class: "stops" });
+  const dropStop = (event, targetId) => {
+    event.preventDefault();
+    const ids = r.stops.map((s) => s.id).filter((id) => id !== app.dragId);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, app.dragId);
+    app.order = ids;
+    loadRoute();
+  };
+  for (const stop of r.stops) {
+    const li = h("li", {
+      draggable: "true", "data-id": stop.id, class: done.has(stop.id) ? "done" : "",
+      ondragstart: (e) => { app.dragId = stop.id; e.dataTransfer.setData("text/plain", stop.id); e.dataTransfer.effectAllowed = "move"; },
+      ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("dragover"); },
+      ondragleave: (e) => e.currentTarget.classList.remove("dragover"),
+      ondrop: (e) => dropStop(e, stop.id),
+      onmouseenter: () => highlight(stop.id, true), onmouseleave: () => highlight(stop.id, false),
+    },
+    h("span", { class: "handle", title: "Ziehen zum Umsortieren" }, "⋮⋮"),
+    h("span", { class: "num", style: `background:${PALETTE[stop.color]}` }, stop.n),
+    h("label", { class: "txt" }, stop.text + (stop.optional ? " (optional)" : ""), h("span", { class: "q" }, stop.quest_name)),
+    h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(stop.id), onchange: (e) => {
+      e.target.checked ? done.add(stop.id) : done.delete(stop.id);
+      saveTicks("stops", done);
+      e.target.closest("li").classList.toggle("done", e.target.checked);
+    } }));
+    list.append(li);
+  }
+  const summary = `${r.stops.length} Stops · ca. ${r.length_m} m` + (app.order ? " · manuelle Reihenfolge" : " · automatisch (nächster Nachbar)");
+  box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte & Route"), controls, view, info,
+    h("div", { class: "muted small" }, summary),
+    r.stops.length ? list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte.")));
+}
+
+function highlight(stopId, on) {
+  for (const el of document.querySelectorAll(`.pin[data-stop="${CSS.escape(stopId)}"]`)) el.classList.toggle("hl", on);
+}
+
+// Zoomen mit Mausrad, Verschieben per Ziehen. Die Pins behalten über --inv ihre Größe.
+function applyZoom(box, view) {
+  const { z } = app.zoom;
+  const vw = view.clientWidth, vh = view.clientHeight;
+  app.zoom.x = Math.min(0, Math.max(vw - vw * z, app.zoom.x));
+  app.zoom.y = Math.min(0, Math.max(vh - vh * z, app.zoom.y));
+  box.style.transform = `translate(${app.zoom.x}px, ${app.zoom.y}px) scale(${z})`;
+  box.style.setProperty("--inv", String(1 / z));
+}
+
+function zoomBy(box, view, factor, cx = view.clientWidth / 2, cy = view.clientHeight / 2) {
+  const z = Math.min(8, Math.max(1, app.zoom.z * factor));
+  const ratio = z / app.zoom.z;
+  app.zoom.x = cx - (cx - app.zoom.x) * ratio;
+  app.zoom.y = cy - (cy - app.zoom.y) * ratio;
+  app.zoom.z = z;
+  applyZoom(box, view);
+}
+
+function enableMapGestures(box, view) {
+  view.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const rect = view.getBoundingClientRect();
+    zoomBy(box, view, e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top);
+  }, { passive: false });
+  let last = null;
+  view.addEventListener("pointerdown", (e) => { if (e.target.closest(".map-tools")) return; last = { x: e.clientX, y: e.clientY }; view.setPointerCapture(e.pointerId); view.classList.add("dragging"); });
+  view.addEventListener("pointermove", (e) => {
+    if (!last) return;
+    app.zoom.x += e.clientX - last.x; app.zoom.y += e.clientY - last.y;
+    last = { x: e.clientX, y: e.clientY };
+    applyZoom(box, view);
+  });
+  const stop = () => { last = null; view.classList.remove("dragging"); };
+  view.addEventListener("pointerup", stop);
+  view.addEventListener("pointercancel", stop);
+}
+
+async function exportHtml() {
+  try {
+    const result = await api("/api/export", routeBody());
+    const link = h("a", { href: URL.createObjectURL(new Blob([result.html], { type: "text/html;charset=utf-8" })), download: result.filename });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  } catch (error) {
+    alert("Export fehlgeschlagen: " + error.message);
+  }
 }
 
 // --- Daten & Einstellungen ----------------------------------------------------------------------------------
