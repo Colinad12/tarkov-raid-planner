@@ -97,9 +97,17 @@ def render(data):
             f"<li><span class=num style='background:{PALETTE[stop['color']]}'>{stop['n']}</span>"
             f"<label class=what><input type=checkbox> {_e(stop['text'])}{optional}"
             f"<span class=q>{_e(stop['quest_name'])}</span></label></li>")
+    unplaced_items = []
+    for goal in route.get("unplaced", []):
+        optional = " <span class=optional>(optional)</span>" if goal["optional"] else ""
+        unplaced_items.append(
+            f"<li><span class=num style='background:{PALETTE[goal['color']]};opacity:.55' title='Ohne Ort'>–</span>"
+            f"<label class=what><input type=checkbox> {_e(goal['text'])}{optional}<span class=q>{_e(goal['quest_name'])}</span></label></li>")
+    unplaced_block = (f"<div class=need-title>Ohne festen Ort (kein Marker)</div><ol class=stops>{''.join(unplaced_items)}</ol>"
+                      if unplaced_items else "")
     extract_card = ""
     if extract:
-        conditions = extract["conditions"] or ["Keine besondere Bedingung in den Daten (Flare und Geld sind dort nicht erfasst)"]
+        conditions = extract["conditions"] or ["Keine besondere Bedingung in den Daten (Flare-Bedingungen sind dort nicht erfasst)"]
         required = f"<div class=small>Verlangt von: {_e(', '.join(extract['required_by']))}</div>" if extract["required_by"] else ""
         extract_card = (f"<div class=card><h2>Extract</h2><h3>{_e(extract['label'])}</h3>{required}"
                         "<ul class=cond>" + "".join(f"<li>{_e(c)}</li>" for c in conditions) + "</ul></div>")
@@ -123,7 +131,7 @@ def render(data):
             f"<title>Raid-Plan {_e(data['title'])}</title><style>{STYLE}</style></head><body>"
             f"<h1>Raid-Plan · {_e(data['title'])}</h1><div class='muted small'>{spawn_line}{len(stops)} Stops · ~{route['length_m']} m · erstellt {_e(data['generated'])}</div>"
             f"<div class=layout style='margin-top:10px'><div><div class=mapbox style='aspect-ratio:{data['aspect']:.4f}'>{background}{''.join(lines)}{''.join(pins)}</div></div>"
-            f"<div>{extract_card}<div class=card><h2>Route</h2><ol class=stops>{''.join(stop_items) or '<li class=muted>Keine Ziele mit Position auf dieser Karte.</li>'}</ol></div>"
+            f"<div>{extract_card}<div class=card><h2>Route</h2><ol class=stops>{''.join(stop_items) or '<li class=muted>Keine Ziele mit Position auf dieser Karte.</li>'}</ol>{unplaced_block}</div>"
             f"<div class=card><h2>Packliste</h2>{('<div class=need-title>Kartenzugang</div>' + access) if access else ''}"
             f"<ul class=pack>{''.join(pack) or '<li class=muted>Nichts mitzunehmen.</li>'}</ul></div></div></div>"
             f"<h2 style='margin-top:6px'>Missionen</h2><div style='columns:320px;column-gap:12px'>{''.join(quest_cards)}</div>"

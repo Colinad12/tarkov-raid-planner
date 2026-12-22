@@ -70,9 +70,10 @@ def build_cache(raw, mode, lang):
             "raidDuration": entry.get("raidDuration"),
             "rotation": entry.get("coordinateToCardinalRotation"),
             "accessKeys": entry.get("accessKeys") or [],
+            "minLevel": entry.get("minPlayerLevel"), "maxLevel": entry.get("maxPlayerLevel"),
             "extracts": [_extract(e, lambda key: text("maps", key)) for e in entry.get("extracts", [])],
-            "switches": [{k: s.get(k) for k in ("id", "name", "position", "switchType")}
-                         for s in entry.get("switches", [])],
+            "switches": [{"id": s.get("id"), "name": text("maps", s.get("name") or ""), "position": s.get("position"),
+                          "switchType": s.get("switchType")} for s in entry.get("switches", [])],
             "spawns": [{"position": s["position"], "zone": s.get("zoneName")} for s in entry.get("spawns", [])
                        if "player" in s.get("categories", []) and set(s.get("sides", [])) & {"pmc", "all"}],
         }

@@ -289,6 +289,17 @@ class BuildCache(unittest.TestCase):
         self.assertEqual(cache["items"]["q9"], {"name": "Quest-Ding", "short": "", "quest": True})
         self.assertNotIn("x1", cache["items"])  # nicht referenziert -> nicht im Cache
 
+    def test_map_levels_and_translated_switch_names(self):
+        raw = self.raw()
+        entry = raw["maps"]["maps"]["m1"]
+        entry.update(minPlayerLevel=0, maxPlayerLevel=20,
+                     switches=[{"id": "s1", "name": "switch_x", "position": {"x": 1, "y": 1, "z": 1}, "switchType": "Open", "door": "ignoriert"}])
+        raw["maps_de"]["switch_x"] = "Stromschalter"
+        cache = tarkovdata.build_cache(raw, "pve", "de")
+        self.assertEqual((cache["maps"]["m1"]["minLevel"], cache["maps"]["m1"]["maxLevel"]), (0, 20))
+        self.assertEqual(cache["maps"]["m1"]["switches"], [{"id": "s1", "name": "Stromschalter",
+                                                            "position": {"x": 1, "y": 1, "z": 1}, "switchType": "Open"}])
+
     def test_access_keys_and_transfer_items_are_kept(self):
         raw = self.raw()
         raw["maps"]["maps"]["m1"]["accessKeys"] = ["x1"]

@@ -6,12 +6,14 @@ import os
 import threading
 import time
 
-from . import config, exporter, geo, logparser, mapassets, needs, profile, quests, route, tarkovdata
+from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, profile, quests, route, tarkovdata
 
 TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Jäger", "Fence",
                 "Lightkeeper", "Ref", "BTR Driver", "BTR Fahrer"]
 CATEGORY_SHOWN = ("active", "available")
 SECTIONS = ("keys", "bring", "find", "handin", "notes")
+# Ziel-Typen, die im Raid erledigt werden. Abgaben beim Händler, Level, Skills usw. gehören nicht in die Route.
+RAID_TYPES = {"shoot", "extract", "findItem", "findQuestItem", "plantItem", "plantQuestItem", "mark", "useItem", "visit"}
 
 
 class SetupError(ValueError):
@@ -246,9 +248,36 @@ class Planner:
                                   "optional": bool(objective.get("optional")), "color": index % 8, "points": points})
         return stops
 
+    def _unplaced(self, catalog, tasks, group, placed_ids):
+        """Raid-Ziele dieser Karte ohne Position. Sie stehen in der Liste, nur eben ohne Marker."""
+        result = []
+        for index, task in enumerate(tasks):
+            found_sets = {frozenset(o["items"]) for o in task["objectives"] if o["type"] == "findItem" and o.get("items")}
+            for objective in task["objectives"]:
+                kind = objective["type"]
+                stop_id = f"{task['id']}:{objective['id']}"
+                if stop_id in placed_ids or not self._on_map(catalog, objective, group):
+                    continue
+                if kind not in RAID_TYPES and not (kind == "giveItem" and objective.get("foundInRaid")):
+                    continue
+                if kind == "giveItem" and objective.get("items") and frozenset(objective["items"]) in found_sets:
+                    continue  # "Gib X ab" ist mit dem passenden "Finde X" schon abgedeckt
+                result.append({"id": stop_id, "quest": task["id"], "quest_name": task["name"], "text": objective["description"],
+                               "type": kind, "optional": bool(objective.get("optional")), "color": index % 8})
+        return result
+
+    def _variants(self, catalog, group):
+        """Karten-Varianten, die für das konfigurierte Level gelten (z. B. Ground Zero bis Level 20 oder ab 21)."""
+        level = self.config()["pmc_level"]
+        maps = [m for m in catalog.maps.values()
+                if catalog.group_of[m["id"]] == group and m["normalizedName"] not in mapgroups.HIDDEN]
+        if level is not None:
+            fitting = [m for m in maps if (m.get("minLevel") or 0) <= level <= (m.get("maxLevel") or 100)]
+            maps = fitting or maps
+        return maps
+
     def _extracts(self, catalog, group, mapgeo, tasks):
-        maps = [m for m in catalog.maps.values() if catalog.group_of[m["id"]] == group]
-        variants = [m for m in maps if m["extracts"]]
+        variants = [m for m in self._variants(catalog, group) if m["extracts"]]
         required = {}
         for task in tasks:
             for objective in task["objectives"]:
@@ -257,28 +286,42 @@ class Planner:
         result = []
         for entry in variants:
             switches = {s["id"]: s for s in entry["switches"]}
+            # Ein Schalter, der an jedem Extract der Karte hängt (Customs: 28 von 28), ist ein Datenartefakt und
+            # keine echte Bedingung. Er wird nur als schwacher Hinweis gezeigt.
+            on_every_extract = set.intersection(*[set(e.get("switches") or []) for e in entry["extracts"]]) \
+                if len(entry["extracts"]) > 1 else set()
             for extract in entry["extracts"]:
                 if not extract.get("position") or extract.get("faction") not in ("pmc", "shared", None):
                     continue
-                conditions = []
+                conditions, hard = [], 0
                 if extract.get("faction") == "shared":
                     conditions.append("Gemeinsamer Extract (auch für Scavs)")
                 if extract.get("faction") is None:
                     conditions.append("Fraktion in den Daten nicht angegeben")
+                if "flare" in (extract.get("key") or "").lower():
+                    conditions.append("Leuchtfackel nötig (abgeleitet aus dem Namen des Extracts, nicht aus den Daten)")
+                    hard += 1
                 switch_points = []
                 for switch_id in extract.get("switches") or []:
                     switch = switches.get(switch_id)
                     if switch and switch.get("position"):
-                        name = switch["name"].replace("switch_", "", 1).replace("_", " ")
-                        conditions.append(f"Schalter nötig: {name}")
+                        name = switch["name"] if switch.get("name") and not switch["name"].startswith("switch_") \
+                            else "Schalter (weißer Marker auf der Karte)"
+                        if switch_id in on_every_extract:
+                            conditions.append(f"Schalter laut Daten: {name} (bei allen Extracts dieser Karte eingetragen, "
+                                              "vermutlich nicht überall nötig)")
+                        else:
+                            conditions.append(f"Schalter nötig: {name}")
+                            hard += 1
                         switch_points.append({"name": name, **self._point(mapgeo, switch["position"]["x"], switch["position"]["z"])})
                 transfer = extract.get("transferItem")
                 if transfer:
                     item = catalog.items.get(transfer["item"], {}).get("name", transfer["item"])
                     conditions.append(f"Abgabe nötig: {transfer.get('count', 1)}× {item}")
+                    hard += 1
                 label = extract["name"] + (f" ({entry['name']})" if len(variants) > 1 else "")
                 result.append({"id": extract["id"], "label": label, "faction": extract.get("faction"),
-                               "conditions": conditions, "switch_points": switch_points,
+                               "conditions": conditions, "warn": hard > 0, "switch_points": switch_points,
                                "required_by": required.get(extract.get("key"), []),
                                **self._point(mapgeo, extract["position"]["x"], extract["position"]["z"])})
         return sorted(result, key=lambda e: e["label"].lower())
@@ -290,12 +333,12 @@ class Planner:
             return None
         mapgeo, meta = self._geo(group)
         if mapgeo is None:
-            return {"geo": {"available": False}, "stops": [], "spawn_areas": [], "extracts": [], "spawn": None,
-                    "extract": None, "length_m": 0}
+            return {"geo": {"available": False}, "stops": [], "unplaced": [], "spawn_areas": [], "extracts": [],
+                    "spawn": None, "extract": None, "length_m": 0}
         tasks = [catalog.tasks[q] for q in quest_ids if q in catalog.tasks]
         stops = {s["id"]: s for s in self._stops(catalog, tasks, group, mapgeo)}
         extracts = self._extracts(catalog, group, mapgeo, tasks)
-        spawns = [s for m in catalog.maps.values() if catalog.group_of[m["id"]] == group for s in m["spawns"]]
+        spawns = [s for m in self._variants(catalog, group) for s in m["spawns"]]
         areas = route.spawn_areas(spawns, mapgeo.project)
         extract = next((e for e in extracts if e["id"] == extract_id), None)
         if extract is None and extract_id is None:  # nicht gewählt (anders als "" = bewusst keiner): Quest-Pflicht vorschlagen
@@ -321,7 +364,7 @@ class Planner:
                         for n, (s, p) in enumerate(ordered, 1)]
         image = f"/maps/{meta['svg']}" if meta.get("svg") else None
         return {"geo": {"available": True, "image": image, "aspect": mapgeo.aspect}, "stops": result_stops,
-                "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
+                "unplaced": self._unplaced(catalog, tasks, group, set(stops)), "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
                 "extract": extract["id"] if extract else None,
                 "length_m": round(route.total_length([(s, (p["x"], p["z"])) for s, p in ordered], start, end))}
 

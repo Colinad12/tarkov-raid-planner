@@ -41,11 +41,17 @@ def make_cache():
         {"id": "e2", "key": "ex_scav", "name": "Scav-Loch", "faction": "scav", "position": point(5, 5), "switches": [], "transferItem": None},
         {"id": "e3", "key": "ex_pay", "name": "Bezahlt", "faction": "shared", "position": point(50, 95), "switches": ["s1"],
          "transferItem": {"item": "i1", "count": 3}},
+        {"id": "e4", "key": "ex_pmc_flare", "name": "Fackel-Ausgang", "faction": "pmc", "position": point(50, 5), "switches": [],
+         "transferItem": None},
     ]
+    variant = lambda mid, name, low, high: {"id": mid, "normalizedName": name, "name": name, "extracts": [], "spawns": [],
+                                            "switches": [], "accessKeys": [], "minLevel": low, "maxLevel": high}
     spawns = [{"position": point(5, 50), "zone": "z1"}, {"position": point(8, 52), "zone": "z2"}, {"position": point(95, 95), "zone": "z3"}]
     return {"meta": {"mode": "pve", "lang": "de", "fetched_at": "2026-12-22T12:00:00"},
             "maps": {CUSTOMS: {"id": CUSTOMS, "normalizedName": "customs", "name": "Customs", "extracts": extracts, "spawns": spawns,
-                               "switches": [{"id": "s1", "name": "switch_power_lever", "position": point(60, 60)}], "accessKeys": []}},
+                               "switches": [{"id": "s1", "name": "switch_power_lever", "position": point(60, 60)}], "accessKeys": []},
+                     "gz-low": variant("gz-low", "ground-zero", 0, 20), "gz-high": variant("gz-high", "ground-zero-21", 0, 100),
+                     "gz-tut": variant("gz-tut", "ground-zero-tutorial", 0, 100)},
             "tasks": tasks, "items": {"i1": {"name": "Marker"}}, "traders": {"tr": {"name": "Prapor"}}}
 
 
@@ -182,11 +188,40 @@ class ServiceTests(Base):
         self.assertNotIn("Scav-Loch", extracts)  # Scav-Extracts sind für PMCs nicht wählbar
         self.assertEqual(extracts["Tor"]["required_by"], ["Quest route1"])
         self.assertEqual(route["extract"], "e1")  # genau ein Pflicht-Extract wird vorgeschlagen
-        self.assertIn("Schalter nötig: power lever", extracts["Bezahlt"]["conditions"])
+        self.assertIn("Schalter nötig: Schalter (weißer Marker auf der Karte)", extracts["Bezahlt"]["conditions"])  # roher Name
+        self.assertTrue(any("Leuchtfackel nötig" in c for c in extracts["Fackel-Ausgang"]["conditions"]))
         self.assertIn("Abgabe nötig: 3× Marker", extracts["Bezahlt"]["conditions"])
         self.assertEqual(len(extracts["Bezahlt"]["switch_points"]), 1)
         self.assertEqual(extracts["Tor"]["conditions"], [])
         self.assertEqual(self.planner.route_view("customs", ["route1"], extract_id="")["extract"], None)  # bewusst keiner
+
+    def test_goals_without_position_are_listed_without_marker(self):
+        route = self.planner.route_view("customs", ["route1", "anywhere"])
+        self.assertEqual([g["text"] for g in route["unplaced"]], ["Extrahiere"])  # Händler-Abgabe (giveItem ohne FiR) nicht
+        self.assertEqual(route["unplaced"][0]["quest_name"], "Quest route1")
+        self.assertEqual({s["id"] for s in route["stops"]}, {"route1:far", "route1:near"})  # positionierte nicht doppelt
+
+    def test_map_variants_follow_level_and_hide_tutorial(self):
+        catalog = self.planner.catalog()
+        names = lambda: sorted(m["normalizedName"] for m in self.planner._variants(catalog, "ground-zero"))
+        self.assertEqual(names(), ["ground-zero-21"])  # Level 35: weder Variante bis Level 20 noch Tutorial
+        self.planner.setup({"pmc_level": 10, "faction": "USEC", "mode": "pve", "log_dir": self.logs})
+        self.assertEqual(names(), ["ground-zero", "ground-zero-21"])
+
+    def test_switch_on_every_extract_is_only_a_weak_hint(self):
+        catalog = self.planner.catalog()
+        for extract in catalog.maps[CUSTOMS]["extracts"]:
+            extract["switches"] = ["s1"]  # wie auf Customs: derselbe Schalter an allen Extracts
+        extracts = {e["label"]: e for e in self.planner.route_view("customs", ["route1"])["extracts"]}
+        self.assertFalse(extracts["Tor"]["warn"])
+        self.assertTrue(extracts["Tor"]["conditions"][0].startswith("Schalter laut Daten"))
+        self.assertTrue(extracts["Bezahlt"]["warn"])  # die Bezahlung bleibt eine harte Bedingung
+        self.assertTrue(extracts["Fackel-Ausgang"]["warn"])  # ebenso die Leuchtfackel
+
+    def test_real_switch_is_a_hard_condition(self):
+        extracts = {e["label"]: e for e in self.planner.route_view("customs", ["route1"])["extracts"]}
+        self.assertTrue(extracts["Bezahlt"]["warn"])
+        self.assertFalse(extracts["Tor"]["warn"])
 
     def test_manual_order_is_kept(self):
         order = ["route1:far", "route1:near"]

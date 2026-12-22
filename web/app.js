@@ -121,7 +121,7 @@ async function loadMap(key) {
   app.selected = new Set(store.get("sel:" + key, []).filter((id) => known.has(id)));
   const saved = store.get("route:" + key, {});
   app.spawn = saved.spawn || null;
-  app.extract = saved.extract || null;
+  app.extract = saved.extract ?? null; // "" heißt bewusst kein Extract, null heißt noch nicht gewählt
   renderQuests();
   await refreshRight();
 }
@@ -358,7 +358,7 @@ function renderRoute() {
     r.spawn_areas.map((a) => h("option", { value: a.key, selected: a.key === r.spawn }, `${a.label} (${a.count} Spawns)`)));
   const extractSelect = h("select", { onchange: (e) => { app.extract = e.target.value; routeSettingsChanged(); } },
     h("option", { value: "" }, "keiner gewählt"),
-    r.extracts.map((x) => h("option", { value: x.id, selected: x.id === r.extract }, x.label + (x.conditions.length ? " ⚠" : ""))));
+    r.extracts.map((x) => h("option", { value: x.id, selected: x.id === r.extract }, x.label + (x.warn ? " ⚠" : ""))));
   const controls = h("div", { class: "route-controls" },
     h("label", {}, "Spawn-Gegend", spawnSelect), h("label", {}, "Extract", extractSelect),
     app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Reihenfolge neu berechnen") : null,
@@ -388,7 +388,7 @@ function renderRoute() {
     info.append(h("strong", {}, "Extract: " + extract.label),
       extract.required_by.length ? h("div", { class: "muted small" }, "Verlangt von: " + extract.required_by.join(", ")) : null,
       h("ul", {}, (extract.conditions.length ? extract.conditions
-        : ["Keine besondere Bedingung in den Daten (Flare und Geld sind dort nicht erfasst)"]).map((c) => h("li", {}, c))));
+        : ["Keine besondere Bedingung in den Daten (Flare-Bedingungen sind dort nicht erfasst)"]).map((c) => h("li", {}, c))));
   } else {
     info.append(h("span", { class: "muted" }, "Wähle einen Extract, dann erscheinen hier seine Bedingungen."));
   }
@@ -424,9 +424,20 @@ function renderRoute() {
     list.append(li);
   }
   const summary = `${r.stops.length} Stops · ca. ${r.length_m} m` + (app.order ? " · manuelle Reihenfolge" : " · automatisch (nächster Nachbar)");
+  // Ziele ohne Position: in der Liste, nur ohne Marker und ohne Reihenfolge
+  const unplaced = h("ul", { class: "stops" }, r.unplaced.map((goal) => h("li", { class: done.has(goal.id) ? "done" : "" },
+    h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`, title: "Ohne Ort" }, "–"),
+    h("label", { class: "txt" }, goal.text + (goal.optional ? " (optional)" : ""), h("span", { class: "q" }, goal.quest_name)),
+    h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(goal.id), onchange: (e) => {
+      e.target.checked ? done.add(goal.id) : done.delete(goal.id);
+      saveTicks("stops", done);
+      e.target.closest("li").classList.toggle("done", e.target.checked);
+    } }))));
   box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte & Route"), controls, view, info,
     h("div", { class: "muted small" }, summary),
-    r.stops.length ? list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte.")));
+    r.stops.length ? list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
+    r.unplaced.length ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
+    r.unplaced.length ? unplaced : null));
 }
 
 function highlight(stopId, on) {

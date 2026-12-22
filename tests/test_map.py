@@ -106,7 +106,9 @@ class Exporter(unittest.TestCase):
                 "text": '<script>alert(1)</script>', "type": "visit", "optional": True, "points": [point(), point(0.2, 0.2)],
                 "visit": {"u": 0.5, "v": 0.5}}
         data = {"title": "Customs", "generated": "22.12.2026 16:00", "image_bytes": b"<svg xmlns='http://www.w3.org/2000/svg'/>",
-                "aspect": 1.9, "route": {"stops": [stop], "length_m": 123},
+                "aspect": 1.9, "route": {"stops": [stop], "length_m": 123, "unplaced": [
+                    {"id": "q:x", "quest": "q", "quest_name": "Zweite <i>Quest</i>", "text": "Töte 5 Scavs", "type": "shoot",
+                     "optional": False, "color": 1}]},
                 "plan": {"access": [], "quests": [{"id": "q", "name": "Quest <b>fett</b>", "needs": {
                     "keys": [], "bring": [{"label": "Marker", "count": 2, "fir": False, "text": None, "optional": False, "alts": []}],
                     "find": [], "handin": [], "notes": []}, "objectives": []}],
@@ -132,6 +134,13 @@ class Exporter(unittest.TestCase):
             self.assertIn(text, page)
         self.assertEqual(page.count("class='pin '"), 1)  # ein Haupt-Pin, der zweite Punkt ist eine Alternative
         self.assertIn("polyline", page)
+
+    def test_goals_without_position_are_shown_escaped(self):
+        page = exporter.render(self.data())
+        self.assertIn("Ohne festen Ort (kein Marker)", page)
+        self.assertIn("Töte 5 Scavs", page)
+        self.assertIn("Zweite &lt;i&gt;Quest&lt;/i&gt;", page)
+        self.assertNotIn("Ohne festen Ort", exporter.render(self.data(route={"stops": [], "length_m": 0, "unplaced": []})))
 
     def test_map_without_image_uses_grid_and_no_extract_is_fine(self):
         page = exporter.render(self.data(image_bytes=None, extract=None, spawn=None))
