@@ -3,6 +3,17 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-22
+
+### Changed
+- The PMC level is no longer saved. It is asked at every start of the planner and only lives in memory during that run,
+  so the quest lists always match your current level. An old level in `user/config.json` is ignored.
+- Ticked quests, stops and packing list start fresh at every start of the planner and whenever you choose another map.
+  The quest status itself is read from the log every time a map is loaded.
+
+### Fixed
+- Failed download responses are closed properly.
+
 ## [1.0.1] - 2026-12-22
 
 ### Added

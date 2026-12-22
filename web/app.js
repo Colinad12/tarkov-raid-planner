@@ -124,6 +124,7 @@ async function loadMap(key) {
   $("log-stand").textContent = log.found ? `Log status: ${log.stand_text || "–"} (${log.ms} ms)` : "Log status: no log folder found";
   const known = new Set([...app.view.active, ...app.view.available, ...app.view.gated, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
   app.selected = sameMap ? new Set([...app.selected].filter((id) => known.has(id))) : new Set();
+  if (!sameMap) for (const kind of ["pack", "stops"]) store.set(`${kind}:${key}`, {}); // another map: ticks start fresh
   const saved = store.get("route:" + key, {});
   app.spawn = saved.spawn || null;
   app.extract = saved.extract ?? null; // "" means deliberately no extract, null means not chosen yet
@@ -378,13 +379,14 @@ function routeSettingsChanged() {
   loadRoute();
 }
 
-// Ticked stops and packing list only count for the current log status: after a new raid they start empty.
+// Ticked stops and packing list only count for the current log status (after a new raid they start empty) and for the
+// current run of the planner (after a restart they start empty too).
 function loadTicks(kind) {
   const saved = store.get(`${kind}:${app.mapKey}`, {});
-  return new Set(saved.stand === app.view.log.stand ? saved.keys : []);
+  return new Set(saved.stand === app.view.log.stand && saved.session === app.state.session ? saved.keys : []);
 }
 function saveTicks(kind, checked) {
-  store.set(`${kind}:${app.mapKey}`, { stand: app.view.log.stand, keys: [...checked] });
+  store.set(`${kind}:${app.mapKey}`, { stand: app.view.log.stand, session: app.state.session, keys: [...checked] });
 }
 
 function pin(point, cls, text, title, color, stopId) {

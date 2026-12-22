@@ -38,19 +38,23 @@ def user_path(name):
 
 
 def load(path=CONFIG_PATH):
+    """Reads the settings. The PMC level is never read from disk: it changes while you play, so the planner
+    asks for it at every start (it only lives in memory during one run)."""
     config = dict(DEFAULTS)
     try:
         with open(path, encoding="utf-8") as handle:
             config.update(json.load(handle))
     except (OSError, ValueError):
         pass
+    config["pmc_level"] = None  # also ignores a level left in an old config.json
     return config
 
 
 def save(config, path=CONFIG_PATH):
+    """Writes the settings, without the PMC level (see load)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump(config, handle, indent=2)
+        json.dump({key: value for key, value in config.items() if key != "pmc_level"}, handle, indent=2)
 
 
 # --- Searching for the log folder --------------------------------------------------------------------------------

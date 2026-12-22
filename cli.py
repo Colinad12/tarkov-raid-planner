@@ -62,7 +62,7 @@ def world(cfg, args, quiet=False):
     level = args.level if args.level is not None else cfg["pmc_level"]
     faction = args.faction or cfg["faction"]
     if level is None and not quiet:
-        print("Note: PMC level unknown (--level or user/config.json), level filter is off.")
+        print("Note: PMC level unknown (pass --level N, it is never saved), level filter is off.")
     return catalog, log_status, states, quests.classify(catalog, states, level, faction)
 
 

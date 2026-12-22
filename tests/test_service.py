@@ -99,6 +99,22 @@ class ServiceTests(Base):
             with self.assertRaises(service.SetupError):
                 planner.setup(payload)
 
+    def test_pmc_level_lives_only_in_memory_of_one_run(self):
+        self.planner.setup({"pmc_level": 42, "faction": "BEAR", "mode": "pve", "log_dir": self.logs})
+        self.assertEqual(self.planner.config()["pmc_level"], 42)
+        self.assertTrue(self.planner.state()["configured"])
+        with open(self.planner.config_path, encoding="utf-8") as handle:
+            self.assertNotIn("pmc_level", json.load(handle))
+        restarted = service.Planner(self.root)  # a new start does not know the level any more and asks for it
+        self.assertIsNone(restarted.config()["pmc_level"])
+        self.assertFalse(restarted.state()["configured"])
+        self.assertNotEqual(restarted.session_id, self.planner.session_id)
+
+    def test_old_config_with_a_saved_level_is_ignored(self):
+        with open(self.planner.config_path, "w", encoding="utf-8") as handle:
+            json.dump({"pmc_level": 30, "faction": "USEC", "mode": "pve"}, handle)
+        self.assertIsNone(service.config.load(self.planner.config_path)["pmc_level"])
+
     def test_setup_turns_a_game_folder_into_its_logs_folder(self):
         game = os.path.join(self.root, "SteamLibrary", "Escape from Tarkov")
         logs = os.path.join(game, "Logs")

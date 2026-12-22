@@ -28,6 +28,7 @@ If it finds none it asks whether it may download a portable Python (about 11 MB)
 
 A setup window asks for:
 
+- **PMC level.** Asked at every start, because it changes while you play. It is not saved.
 - **Tarkov log folder.** The planner finds it by itself: it asks Windows and Steam where the game is installed (including
   other Steam libraries and other drives) and recognises the log folder by its content (sub folders named `log_YYYY.MM.DD_...`).
   Works for the launcher and for the Steam version. Everything it finds is listed in the setup window, click one to use it.

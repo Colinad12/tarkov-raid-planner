@@ -40,6 +40,7 @@ def get(url, headers=None, timeout=120, retries=RETRIES):
                 return response.read(), response.headers
         except urllib.error.HTTPError as error:
             last = error
+            error.close()  # frees the connection of the error response
             if error.code < 500 and error.code != 429:
                 break  # a client error (404, 403, ...) will not get better by trying again
         except (urllib.error.URLError, OSError) as error:  # includes timeouts and refused connections

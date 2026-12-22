@@ -3,6 +3,7 @@
 All paths hang off one root folder so that the planner runs from any unpacked folder without hard-coded paths.
 """
 import os
+import secrets
 import threading
 import time
 
@@ -32,11 +33,17 @@ class Planner:
         self._catalog = None
         self._catalog_stamp = None
         self._detected = None  # (time, log folders found) of the last search
+        self._level = None  # PMC level entered during this run, never written to disk
+        self.session_id = secrets.token_hex(8)  # changes with every start, the browser uses it to forget old per-run state
 
     # --- Basics -----------------------------------------------------------------------------------------------
 
     def config(self):
-        return config.load(self.config_path)
+        """Saved settings plus the PMC level of this run. The level is deliberately kept in memory only: the user
+        enters it at every start, so the quest lists always match the current level."""
+        cfg = config.load(self.config_path)
+        cfg["pmc_level"] = self._level
+        return cfg
 
     def catalog(self):
         """Catalog from data/cache.json, reloaded when the file changes. None if there is no data."""
@@ -88,6 +95,7 @@ class Planner:
         found = self.detected_log_dirs()
         return {
             "version": self.version(),
+            "session": self.session_id,
             "configured": cfg["pmc_level"] is not None and cfg["faction"] in ("USEC", "BEAR"),
             "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction")},
             "detected_log_dir": found[0]["path"] if found else None,
@@ -127,8 +135,9 @@ class Planner:
         if log_dir:
             log_dir = config.resolve_log_dir(log_dir) or log_dir  # a game folder becomes the Logs folder inside it
         with self._lock:
+            self._level = level  # memory only, config.save leaves it out
             cfg = self.config()
-            cfg.update(pmc_level=level, faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir)
+            cfg.update(faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir)
             config.save(cfg, self.config_path)
         return self.state()
 
