@@ -106,7 +106,9 @@ function markCurrentMap() {
 
 // --- Load a map (syncs with the log first) -------------------------------------------------------------------
 
+// Choosing another map starts with nothing selected. Reloading the same map (re-sync, Done, update) keeps the selection.
 async function loadMap(key) {
+  const sameMap = key === app.mapKey;
   app.mapKey = key;
   store.set("lastMap", key);
   markCurrentMap();
@@ -120,7 +122,7 @@ async function loadMap(key) {
   const log = app.view.log;
   $("log-stand").textContent = log.found ? `Log status: ${log.stand_text || "–"} (${log.ms} ms)` : "Log status: no log folder found";
   const known = new Set([...app.view.active, ...app.view.available, ...app.view.gated, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
-  app.selected = new Set(store.get("sel:" + key, []).filter((id) => known.has(id)));
+  app.selected = sameMap ? new Set([...app.selected].filter((id) => known.has(id))) : new Set();
   const saved = store.get("route:" + key, {});
   app.spawn = saved.spawn || null;
   app.extract = saved.extract ?? null; // "" means deliberately no extract, null means not chosen yet
@@ -140,22 +142,21 @@ function renderQuests() {
   const view = app.view;
   $("quests-title").textContent = "Quests · " + view.map.name;
   const root = $("quests");
-  // Bar at the top of the list: stays visible while scrolling and starts the route
+  // Bar at the top of the list: stays visible while scrolling. The route is started from the plan on the right.
   const nodes = [h("div", { class: "selbar" },
-    h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} selected` : "Nothing selected"),
-    h("button", { class: "primary", disabled: !app.selected.size, onclick: startRoute, title: "Open the large map with the route" }, "Start route ▶"))];
+    h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} selected` : "Nothing selected"))];
   if (!view.level_known) nodes.push(h("p", { class: "muted small" }, "PMC level unknown, the level filter is off (see Settings)."));
 
   const safeActive = view.active.filter(isSafeActive);
-  nodes.push(sectionHead(`Active (${view.active.length})`,
-    h("button", { class: "small", disabled: safeActive.length === 0,
-      title: "Selects all surely active quests (from the log or set manually), without \"objectives done\" and without guessed ones",
-      onclick: () => { safeActive.forEach((q) => app.selected.add(q.id)); selectionChanged(); } }, "Select all active")));
+  nodes.push(sectionHead(`Active (${view.active.length})`, headActions(...selectButtons(
+    view.active, "Select all active", "Deselect all active", safeActive,
+    "Selects all surely active quests (from the log or set manually), without \"objectives done\" and without guessed ones"))));
   nodes.push(...questList(view.active, "No active quests on this map."));
 
-  nodes.push(sectionHead(`Available, not accepted (${view.available.length})`,
+  nodes.push(sectionHead(`Available, not accepted (${view.available.length})`, headActions(
+    ...selectButtons(view.available, "Select all", "Deselect all"),
     h("button", { class: "small", disabled: !view.available.length, onclick: markAllDone,
-      title: "Marks every quest in this list as done" }, "Mark all done")));
+      title: "Marks every quest in this list as done" }, "Mark all done"))));
   nodes.push(h("p", { class: "muted small" },
     "Prerequisites are done and your level fits, but the log has no \"accepted\" event for these quests. "
     + "They are either new quests or quests you finished before the oldest log file. The log cannot tell which. "
@@ -171,12 +172,13 @@ function renderQuests() {
   }
 
   // Like in the game's quest list: a quest sits under its location, quests without one are "any location"
-  const anywhere = view.anywhere_active.length + view.anywhere_available.length;
-  if (anywhere) {
-    nodes.push(h("details", { class: "group" }, h("summary", {}, `Any location (${anywhere})`),
+  const anywhereRows = [...view.anywhere_active, ...view.anywhere_available];
+  if (anywhereRows.length) {
+    nodes.push(h("details", { class: "group" }, h("summary", {}, `Any location (${anywhereRows.length})`),
       h("p", { class: "muted small" }, "Quests that the game does not tie to one map. Their objectives that fit this map are used for items and route. "
         + "You can also mark any other quest as \"any location\" in its ⋯ menu."),
-      ...questList([...view.anywhere_active, ...view.anywhere_available], "")));
+      h("div", { class: "group-actions" }, ...selectButtons(anywhereRows, "Select all", "Deselect all")),
+      ...questList(anywhereRows, "")));
   }
   const hidden = Object.entries(view.hidden).filter(([, n]) => n > 0);
   if (hidden.length) nodes.push(h("p", { class: "hidden-note" }, "Hidden: " + hidden.map(([k, n]) => `${n}× ${HIDDEN_LABELS[k] || k}`).join(", ")));
@@ -185,6 +187,21 @@ function renderQuests() {
 }
 
 function isSafeActive(q) { return (q.source === "log" || q.source === "override") && !q.ready; }
+
+// A "select all" / "deselect all" pair for one list. `selectable` can be a subset of `rows` (e.g. only the surely active).
+function selectButtons(rows, selectLabel, deselectLabel, selectable = rows, title = "") {
+  return [
+    h("button", { class: "small", disabled: selectable.length === 0, title, onclick: () => {
+      selectable.forEach((q) => app.selected.add(q.id));
+      selectionChanged();
+    } }, selectLabel),
+    h("button", { class: "small", disabled: !rows.some((q) => app.selected.has(q.id)), onclick: () => {
+      rows.forEach((q) => app.selected.delete(q.id));
+      selectionChanged();
+    } }, deselectLabel),
+  ];
+}
+function headActions(...buttons) { return h("span", { class: "head-actions" }, ...buttons); }
 function sectionHead(title, ...extra) { return h("div", { class: "section-head" }, h("h3", {}, title), ...extra); }
 function questList(quests, emptyText) {
   return quests.length ? quests.map(questCard) : (emptyText ? [h("p", { class: "muted small" }, emptyText)] : []);
@@ -262,7 +279,6 @@ async function fillPreds(id, box) {
 // --- Planung rechts -----------------------------------------------------------------------------------------
 
 function selectionChanged() {
-  store.set("sel:" + app.mapKey, [...app.selected]);
   renderQuests();
   refreshRight();
 }
