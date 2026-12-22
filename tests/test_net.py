@@ -1,4 +1,5 @@
 import gzip
+import io
 import json
 import os
 import sys
@@ -25,7 +26,7 @@ class FakeResponse:
 
 
 def http_error(code, reason="x"):
-    return urllib.error.HTTPError("https://json.tarkov.dev/pve/tasks", code, reason, {}, None)
+    return urllib.error.HTTPError("https://json.tarkov.dev/pve/tasks", code, reason, {}, io.BytesIO(b""))
 
 
 class Download(unittest.TestCase):
