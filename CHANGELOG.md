@@ -3,6 +3,12 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- A "Story line" tab next to "Trader quests": quests that depend on story progress (or a trader loyalty level) are listed
+  there instead of in a collapsed group. The story characters' own quests are not in the public game data and cannot be shown.
+
 ## [1.1.1] - 2026-12-22
 
 ### Fixed

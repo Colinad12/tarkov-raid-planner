@@ -149,6 +149,16 @@ function renderQuests() {
     h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} selected` : "Nothing selected"))];
   if (!view.level_known) nodes.push(h("p", { class: "muted small" }, "PMC level unknown, the level filter is off (see Settings)."));
 
+  const tab = store.get("questTab", "trader") === "story" ? "story" : "trader";
+  nodes.push(h("div", { class: "tabs", role: "tablist" },
+    ...[["trader", "Trader quests"], ["story", `Story line (${view.gated.length})`]].map(([key, label]) =>
+      h("button", { role: "tab", "aria-selected": String(tab === key), onclick: () => { store.set("questTab", key); renderQuests(); } }, label))));
+  if (tab === "story") {
+    nodes.push(...storyTab(view));
+    root.replaceChildren(...nodes);
+    return;
+  }
+
   const safeActive = view.active.filter(isSafeActive);
   nodes.push(sectionHead(`Active (${view.active.length})`, headActions(...selectButtons(
     view.active, "Select all active", "Deselect all active", safeActive,
@@ -165,13 +175,7 @@ function renderQuests() {
     + "Click Done on the ones you have finished and they disappear from this list."));
   nodes.push(...questList(view.available, "Nothing available."));
 
-  if (view.gated.length) {
-    nodes.push(h("details", { class: "group" }, h("summary", {}, `Probably not available yet (${view.gated.length})`),
-      h("p", { class: "muted small" },
-        "These need trader loyalty or story progress that the log cannot show, so they are most likely not offered to you yet. "
-        + "If you can already accept one in the game, click Active (or Done if you finished it)."),
-      ...view.gated.map(questCard)));
-  }
+  if (view.gated.length) nodes.push(h("p", { class: "muted small" }, `${view.gated.length} more quests depend on story or trader progress, see the "Story line" tab.`));
 
   // Like in the game's quest list: a quest sits under its location, quests without one are "any location"
   const anywhereRows = [...view.anywhere_active, ...view.anywhere_available];
@@ -186,6 +190,19 @@ function renderQuests() {
   if (hidden.length) nodes.push(h("p", { class: "hidden-note" }, "Hidden: " + hidden.map(([k, n]) => `${n}× ${HIDDEN_LABELS[k] || k}`).join(", ")));
   if (view.unknown_quests.length) nodes.push(h("p", { class: "hidden-note" }, `${view.unknown_quests.length} quest(s) from the log are unknown in the game data (e.g. brand new). They are not shown.`));
   root.replaceChildren(...nodes);
+}
+
+// Quests that need story or trader progress the log cannot show. The story characters' own quests (Taran, Voevoda,
+// Mr. Kerman, Survivor, Radio station) are not part of the public game data, so they cannot be listed here.
+function storyTab(view) {
+  const nodes = [h("p", { class: "muted small" },
+    "These quests need story progress (or a trader loyalty level) that the log cannot show, so they are most likely not offered to you yet. "
+    + "If you can already accept one in the game, click Active (or Done if you finished it). "
+    + "The quests of the story characters themselves (Taran, Voevoda, Mr. Kerman, Survivor, Radio station) are not in the public game data and cannot be shown.")];
+  nodes.push(sectionHead(`Depends on story progress (${view.gated.length})`, headActions(...selectButtons(view.gated, "Select all", "Deselect all"))));
+  nodes.push(...questList(view.gated, "Nothing on this map depends on story progress."));
+  if (view.unknown_quests.length) nodes.push(h("p", { class: "hidden-note" }, `${view.unknown_quests.length} quest(s) from your log are unknown in the game data (e.g. brand new, or story quests). They are not shown.`));
+  return nodes;
 }
 
 function isSafeActive(q) { return (q.source === "log" || q.source === "override") && !q.ready; }

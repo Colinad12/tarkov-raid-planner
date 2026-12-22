@@ -48,7 +48,7 @@ after a game patch. That needs internet once, afterwards the planner works offli
    - **Active** - accepted according to your log (or marked by you).
    - **Available, not accepted** - prerequisites done and level fits, but the log has no "accepted" event.
      These are either new quests or quests you finished before the oldest log file. Click **Done** on finished ones.
-   - **Probably not available yet** - need trader loyalty or story progress that the log cannot show.
+   - **Story line tab** (probably not available yet) - need trader loyalty or story progress that the log cannot show.
    - **Any location** - quests the game does not tie to one map.
 3. Tick the quests you want to take into this raid. **Select all active / Deselect all active** help.
 4. On the right you see the map with numbered stops, the items you need per quest and a packing list.
@@ -66,7 +66,8 @@ show prerequisites (and mark them all as done), wiki link.
   **Objectives done** by hand if you like. A later hand-in in the log replaces your mark automatically.
 - **The log only goes back as far as the log folders you still have.** Quests you accepted or finished before that are
   invisible, so mark them once (Done / Active).
-- **Story line quests** are not part of the public quest data and are not shown. Only trader quests are.
+- **Story line:** the quests of the story characters (Taran, Voevoda, Mr. Kerman, Survivor, Radio station) are not part
+  of the public quest data, so they cannot be shown. The *Story line* tab lists the trader quests that depend on story progress.
 - **Flare and money conditions of extracts** are mostly not in the data. The planner shows what the data has
   (payments, switches, faction) and says so when it knows nothing.
 - It never reads the game's memory and never talks to the game. It only reads text log files.
