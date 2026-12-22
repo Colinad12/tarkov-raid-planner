@@ -1,19 +1,19 @@
-"""Karten-Varianten zu einer wählbaren Karte zusammenfassen.
+"""Combines map variants into one selectable map.
 
-BRICHT BEI PATCHES ZUERST: Neue Karten oder Varianten tauchen in den Daten als eigene Map-IDs auf.
-Ein Ziel, das z. B. auf beiden Ground-Zero-Varianten erledigt werden kann, nennt beide IDs. Die Gruppen
-unten sind aus den gemeinsamen map-Listen der Ziele abgeleitet (siehe docs/api.md).
-Unbekannte Karten bilden automatisch eine eigene Gruppe, es geht also nichts verloren.
+BREAKS ON PATCHES FIRST: new maps or variants show up in the data as map ids of their own.
+An objective that can be done on both Ground Zero variants names both ids. The groups
+below are derived from the shared map lists of the objectives (see docs/api.md).
+Unknown maps automatically form a group of their own, so nothing gets lost.
 """
 
-# Gruppenschlüssel -> normalizedName der Varianten. Die erste Variante liefert den Anzeigenamen.
+# Group key -> normalizedName of the variants. The first variant provides the display name.
 GROUPS = {
     "factory": ["factory", "night-factory"],
     "ground-zero": ["ground-zero", "ground-zero-21", "ground-zero-tutorial"],
     "the-lab": ["the-lab", "the-lab-dark"],
 }
 
-# Nicht spielbar bzw. nur Tutorial: erscheint nicht in der Kartenauswahl.
+# Not playable or tutorial only: does not appear in the map choices.
 HIDDEN = {"ground-zero-tutorial"}
 
 _VARIANT_TO_GROUP = {variant: key for key, variants in GROUPS.items() for variant in variants}

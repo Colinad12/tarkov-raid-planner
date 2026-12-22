@@ -6,7 +6,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class StartBat(unittest.TestCase):
-    """Regressionstest: Eine Klammer in einem echo innerhalb eines Klammerblocks hat start.bat sofort abstürzen lassen."""
+    """Regression test: a parenthesis in an echo inside a parenthesis block made start.bat crash at once."""
 
     def setUp(self):
         with open(os.path.join(ROOT, "start.bat"), "rb") as handle:

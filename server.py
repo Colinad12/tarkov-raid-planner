@@ -1,4 +1,4 @@
-"""Lokaler Webserver des Raid-Planers. Nur Standardbibliothek, nur auf 127.0.0.1 erreichbar.
+"""Local web server of the raid planner. Standard library only, reachable on 127.0.0.1 only.
 
 Aufruf: python server.py [--port 8765] [--no-browser]
 """
@@ -17,11 +17,11 @@ from app import service  # noqa: E402
 
 WEB_DIR = os.path.join(ROOT, "web")
 MAX_BODY = 1024 * 1024
-# Schutz gegen fremde Webseiten, die an localhost anfragen (DNS-Rebinding, Cross-Site-POST).
+# Protection against foreign web pages that send requests to localhost (DNS rebinding, cross-site POST).
 CSRF_HEADER = "X-Planner"
 
-# Feste Typen statt mimetypes: Das liest die Windows-Registry, und dort ist .js auf manchen PCs text/plain.
-# Zusammen mit nosniff würde der Browser das Skript dann verweigern und die Seite bliebe leer.
+# Fixed types instead of mimetypes: that reads the Windows registry, where .js is text/plain on some PCs.
+# Together with nosniff the browser would then refuse the script and the page would stay empty.
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
@@ -33,7 +33,7 @@ def make_handler(planner):
     class Handler(BaseHTTPRequestHandler):
         server_version = "RaidPlaner"
 
-        def log_message(self, *args):  # nichts in die Konsole schreiben: Pfade und Parameter bleiben privat
+        def log_message(self, *args):  # write nothing to the console: paths and parameters stay private
             pass
 
         # --- Hilfen ---------------------------------------------------------------------------------------------
@@ -71,7 +71,7 @@ def make_handler(planner):
                 if path.startswith("/api/"):
                     return self._api_get(path)
                 return self._static(path)
-            except Exception:  # keine Details nach außen, die Oberfläche zeigt eine allgemeine Meldung
+            except Exception:  # no details to the outside, the interface shows a general message
                 return self._send(500, {"error": "Internal error"})
 
         def do_POST(self):
@@ -156,7 +156,7 @@ def make_handler(planner):
 
 
 def create_server(planner, port):
-    """Bindet an 127.0.0.1. Ist der Port belegt, wird bis zu 20 Ports weiter probiert."""
+    """Binds to 127.0.0.1. If the port is taken, up to 20 further ports are tried."""
     last_error = None
     for candidate in range(port, port + 20) if port else [0]:
         try:

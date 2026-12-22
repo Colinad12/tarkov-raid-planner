@@ -1,13 +1,13 @@
-Kartenbilder und Karten-Metadaten
+Map images and map metadata
 ================================
 
-Die SVG-Karten in diesem Ordner stammen aus dem Projekt "Escape from Tarkov SVG Maps"
-(https://github.com/the-hideout/tarkov-dev-svg-maps) der tarkov.dev-Community, Autoren u. a. Shebuka.
-Lizenz: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
+The SVG maps in this folder come from the project "Escape from Tarkov SVG Maps"
+(https://github.com/the-hideout/tarkov-dev-svg-maps) of the tarkov.dev community, authors include Shebuka.
+License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
 https://creativecommons.org/licenses/by-nc-sa/4.0/
 
-Das heisst: Nutzung und Weitergabe nur nicht-kommerziell, mit dieser Namensnennung, und Bearbeitungen unter
-derselben Lizenz. Die Dateien wurden bearbeitet: Stockwerke ausser der Grundebene sind per CSS ausgeblendet.
+This means: use and sharing only non-commercially, with this attribution, and adaptations under
+the same license. The files were modified: floors other than the ground level are hidden with CSS.
 
-Bounds, Transformation und Drehung in maps.json stammen aus https://github.com/the-hideout/tarkov-dev (MIT-Lizenz).
-Spieldaten: https://tarkov.dev. Escape from Tarkov ist eine Marke von Battlestate Games.
+Bounds, transform and rotation in maps.json come from https://github.com/the-hideout/tarkov-dev (MIT license).
+Game data: https://tarkov.dev. Escape from Tarkov is a trademark of Battlestate Games.

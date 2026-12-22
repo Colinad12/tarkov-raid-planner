@@ -1,6 +1,6 @@
 "use strict";
 
-// Kleiner DOM-Helfer. Texte aus den Spieldaten landen immer über textContent/createTextNode in der Seite.
+// Small DOM helper. Texts from the game data always enter the page through textContent/createTextNode.
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -27,10 +27,10 @@ async function api(path, body) {
   return data;
 }
 
-// Merkt sich Kleinigkeiten pro Browser (Auswahl, abgehakte Packliste). Fehlt der Speicher, läuft alles trotzdem.
+// Remembers small things per browser (selection, ticked packing list). If storage is missing everything still works.
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* privater Modus o. ä. */ } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode or similar */ } },
 };
 
 const SECTION_TITLES = {
@@ -45,8 +45,8 @@ const HIDDEN_LABELS = {
 const app = {
   state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false,
   route: null, order: null, spawn: null, extract: null, zoom: { z: 1, x: 0, y: 0 },
-  mode: "plan", // "plan" = Planung, "route" = Routen-Modus mit großer Karte
-  onTick: null, // wird im Routen-Modus bei jedem Häkchen aufgerufen (Fortschrittsbalken)
+  mode: "plan", // "plan" = planning, "route" = route mode with the large map
+  onTick: null, // called for every tick in route mode (progress bar)
 };
 const PALETTE = ["#e6b422", "#4fb3ff", "#ff6b6b", "#7ddc7d", "#c58bff", "#ff9f43", "#3dd6d0", "#f78fb3"];
 
@@ -104,7 +104,7 @@ function markCurrentMap() {
   }
 }
 
-// --- Karte laden (gleicht vorher das Log ab) -----------------------------------------------------------------
+// --- Load a map (syncs with the log first) -------------------------------------------------------------------
 
 async function loadMap(key) {
   app.mapKey = key;
@@ -128,7 +128,7 @@ async function loadMap(key) {
   await refreshRight();
 }
 
-// Karte/Route und Items neu laden. Eine neue Auswahl verwirft die manuelle Reihenfolge.
+// Reload map/route and items. A new selection discards the manual order.
 async function refreshRight() {
   app.order = null;
   await Promise.all([loadPlan(), loadRoute()]);
@@ -237,7 +237,7 @@ function questCard(q) {
     actions, preds);
 }
 
-// --- Vorgänger (nur auf Wunsch) -----------------------------------------------------------------------------
+// --- Prerequisites (only on request) -------------------------------------------------------------------------
 
 async function togglePreds(id) {
   const box = $("preds-" + id);
@@ -357,7 +357,7 @@ async function loadRoute() {
 
 function routeSettingsChanged() {
   store.set("route:" + app.mapKey, { spawn: app.spawn, extract: app.extract });
-  app.order = null; // neuer Start oder Ausgang: Reihenfolge wird neu berechnet
+  app.order = null; // new start or exit: the order is recalculated
   loadRoute();
 }
 
@@ -380,13 +380,13 @@ function pin(point, cls, text, title, color, stopId) {
 function linesOverlay(path) {
   if (path.length < 2) return null;
   const holder = document.createElement("div");
-  // Nur Zahlen aus dem Server, daher unkritisch.
+  // Only numbers from the server, so this is harmless.
   const points = path.map((p) => `${Number(p.u).toFixed(4)},${Number(p.v).toFixed(4)}`).join(" ");
   holder.innerHTML = `<svg class="lines" viewBox="0 0 1 1" preserveAspectRatio="none"><polyline class="shadow" points="${points}"/><polyline points="${points}"/></svg>`;
   return holder.firstChild;
 }
 
-// Bausteine der Routenansicht. Sie werden in der Planung (kleine Vorschau) und im Routen-Modus (groß) benutzt.
+// Building blocks of the route view. Used in the planning view (small preview) and in route mode (large).
 function routeParts(r, large) {
   const spawn = r.spawn_areas.find((a) => a.key === r.spawn);
   const extract = r.extracts.find((x) => x.id === r.extract);
@@ -418,7 +418,7 @@ function routeParts(r, large) {
     h("button", { class: "small", title: "Zoom out", onclick: () => zoomBy(mapBox, view, 1 / 1.5) }, "−"),
     h("button", { class: "small", title: "Reset view", onclick: () => { app.zoom = { z: 1, x: 0, y: 0 }; applyZoom(mapBox, view); } }, "⟲")));
   enableMapGestures(mapBox, view);
-  view.refit = () => applyZoom(mapBox, view); // nach dem Einhängen aufrufen, erst dann hat die Karte eine Größe
+  view.refit = () => applyZoom(mapBox, view); // call after attaching, only then does the map have a size
 
   const info = h("div", { class: "extract-info" });
   if (extract) {
@@ -430,7 +430,7 @@ function routeParts(r, large) {
     info.append(h("span", { class: "muted" }, "Choose an extract to see its conditions here."));
   }
 
-  // Stops und Ziele ohne Ort, jeweils mit Häkchen (gelten bis zum nächsten Log-Eintrag)
+  // Stops and goals without a location, each with a checkbox (valid until the next log entry)
   const done = loadTicks("stops");
   const tickBox = (id) => h("input", { type: "checkbox", "aria-label": "Done", checked: done.has(id), onchange: (e) => {
     e.target.checked ? done.add(id) : done.delete(id);
@@ -447,7 +447,7 @@ function routeParts(r, large) {
     app.order = ids;
     loadRoute();
   };
-  const focusStop = (stop) => { // im Routen-Modus: auf den Stop zoomen
+  const focusStop = (stop) => { // in route mode: zoom to the stop
     const vw = view.clientWidth, vh = view.clientHeight;
     app.zoom = { z: 3, x: vw / 2 - stop.visit.u * vw * 3, y: vh / 2 - stop.visit.v * vh * 3 };
     applyZoom(mapBox, view);
@@ -478,7 +478,7 @@ function renderRoute() {
   else renderRouteCard();
 }
 
-// Vorschau in der Planung: kleine Karte, Auswahl und Liste. "Route starten" öffnet den Routen-Modus.
+// Preview in the planning view: small map, selection and list. "Start route" opens route mode.
 function renderRouteCard() {
   const box = $("route");
   const r = app.route;
@@ -501,7 +501,7 @@ function renderRouteCard() {
   p.view.refit();
 }
 
-// Routen-Modus: große Karte, daneben die Stops mit Häkchen, Extract-Infos und die Packliste.
+// Route mode: large map, next to it the stops with checkboxes, extract info and the packing list.
 async function startRoute() {
   if (!app.selected.size) return;
   if (!app.route) await loadRoute();
@@ -582,7 +582,7 @@ function highlight(stopId, on) {
   for (const el of document.querySelectorAll(`.pin[data-stop="${CSS.escape(stopId)}"]`)) el.classList.toggle("hl", on);
 }
 
-// Zoomen mit Mausrad, Verschieben per Ziehen. Die Pins behalten über --inv ihre Größe.
+// Zoom with the mouse wheel, pan by dragging. The pins keep their size through --inv.
 function applyZoom(box, view) {
   const { z } = app.zoom;
   const vw = view.clientWidth, vh = view.clientHeight;

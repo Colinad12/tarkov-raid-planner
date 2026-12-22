@@ -26,22 +26,22 @@ def make_cache():
                 "taskRequirements": [{"task": r, "status": ["complete"]} for r in reqs],
                 "objectives": objectives or [objective("visit")], **extra}
     def zoned(oid, x, z):
-        return {**objective("visit"), "id": oid, "description": f"Ort {oid}", "zones": [{"map": CUSTOMS, "position": {"x": x, "y": 0, "z": z}}]}
+        return {**objective("visit"), "id": oid, "description": f"Place {oid}", "zones": [{"map": CUSTOMS, "position": {"x": x, "y": 0, "z": z}}]}
 
     tasks = {t["id"]: t for t in (
         task("a"), task("b", ["a"]), task("c", ["b"]), task("high", level=60),
         task("pack", objectives=[objective("plantItem", items=["i1"], count=2)]),
         task("anywhere", map=None, objectives=[{"id": "o", "type": "giveItem", "description": "give", "items": ["i1"], "count": 1}]),
         task("route1", objectives=[zoned("far", 90, 50), zoned("near", 10, 50),
-                                   {**objective("extract"), "id": "ex", "description": "Extrahiere", "exitName": "ex_gate"}]),
+                                   {**objective("extract"), "id": "ex", "description": "Leave the map", "exitName": "ex_gate"}]),
     )}
     point = lambda x, z: {"x": x, "y": 0, "z": z}
     extracts = [
-        {"id": "e1", "key": "ex_gate", "name": "Tor", "faction": "pmc", "position": point(95, 50), "switches": [], "transferItem": None},
-        {"id": "e2", "key": "ex_scav", "name": "Scav-Loch", "faction": "scav", "position": point(5, 5), "switches": [], "transferItem": None},
-        {"id": "e3", "key": "ex_pay", "name": "Bezahlt", "faction": "shared", "position": point(50, 95), "switches": ["s1"],
+        {"id": "e1", "key": "ex_gate", "name": "Gate", "faction": "pmc", "position": point(95, 50), "switches": [], "transferItem": None},
+        {"id": "e2", "key": "ex_scav", "name": "Scav hole", "faction": "scav", "position": point(5, 5), "switches": [], "transferItem": None},
+        {"id": "e3", "key": "ex_pay", "name": "Paid", "faction": "shared", "position": point(50, 95), "switches": ["s1"],
          "transferItem": {"item": "i1", "count": 3}},
-        {"id": "e4", "key": "ex_pmc_flare", "name": "Fackel-Ausgang", "faction": "pmc", "position": point(50, 5), "switches": [],
+        {"id": "e4", "key": "ex_pmc_flare", "name": "Flare exit", "faction": "pmc", "position": point(50, 5), "switches": [],
          "transferItem": None},
     ]
     variant = lambda mid, name, low, high: {"id": mid, "normalizedName": name, "name": name, "extracts": [], "spawns": [],
@@ -92,7 +92,7 @@ class ServiceTests(Base):
     def test_setup_validation(self):
         planner = service.Planner(self.root)
         for payload in ({"pmc_level": "x", "faction": "USEC"}, {"pmc_level": 99, "faction": "USEC"},
-                        {"pmc_level": 30, "faction": "SCAV"}, {"pmc_level": 30, "faction": "BEAR", "log_dir": "/gibt/es/nicht"},
+                        {"pmc_level": 30, "faction": "SCAV"}, {"pmc_level": 30, "faction": "BEAR", "log_dir": "/does/not/exist"},
                         {"pmc_level": 30, "faction": "BEAR", "mode": "xyz"}):
             with self.assertRaises(service.SetupError):
                 planner.setup(payload)
@@ -110,7 +110,7 @@ class ServiceTests(Base):
         view = self.planner.map_view("customs")
         self.assertEqual(self.ids(view["active"]), ["b"])
         self.assertEqual(view["active"][0]["source"], "log")
-        self.assertEqual(sorted(self.ids(view["available"])), ["pack", "route1"])  # a abgeleitet erledigt, c gesperrt, high zu hoch
+        self.assertEqual(sorted(self.ids(view["available"])), ["pack", "route1"])  # a derived done, c locked, high too high a level
         self.assertEqual(view["hidden"], {"done": 1, "locked": 1, "level": 1})
         self.assertEqual(self.ids(view["anywhere_available"]), ["anywhere"])
         self.assertTrue(view["log"]["found"])
@@ -128,7 +128,7 @@ class ServiceTests(Base):
         row = self.planner.map_view("customs")["active"][0]
         self.assertEqual((row["id"], row["ready"], row["override"]), ("b", True, True))
         self.planner.set_override("b", "clear")
-        self.assertEqual(self.ids(self.planner.map_view("customs")["active"]), [])  # jetzt gilt das Log: abgegeben
+        self.assertEqual(self.ids(self.planner.map_view("customs")["active"]), [])  # now the log counts: handed in
 
     def test_newer_log_event_supersedes_override_without_touching_profile(self):
         def profile_text():
@@ -183,7 +183,7 @@ class ServiceTests(Base):
                            "description": "Find it on Ground Zero"}
         catalog.tasks["route1"]["objectives"].append(other_objective)
         catalog._groups["route1"] = catalog._task_groups(catalog.tasks["route1"])
-        self.assertEqual(self.planner.route_view("customs", ["route1"])["unplaced"][-1]["text"], "Extrahiere")  # other map hidden
+        self.assertEqual(self.planner.route_view("customs", ["route1"])["unplaced"][-1]["text"], "Leave the map")  # other map hidden
         self.planner.set_anywhere("route1", True)
         texts = [g["text"] for g in self.planner.route_view("customs", ["route1"])["unplaced"]]
         self.assertIn("Find it on Ground Zero", texts)
@@ -213,57 +213,57 @@ class ServiceTests(Base):
         self.assertTrue(route["geo"]["available"])
         self.assertEqual(route["geo"]["image"], "/maps/customs.svg")
         near = route["stops"][0]
-        self.assertEqual((near["text"], near["n"]), ("Ort near", 1))  # ohne Spawn beginnt es fern vom Extract (Tor bei x=95)
+        self.assertEqual((near["text"], near["n"]), ("Place near", 1))  # without a spawn it starts far from the extract (gate at x=95)
         self.assertEqual((near["points"][0]["u"], near["points"][0]["v"]), (0.1, 0.5))
 
     def test_route_with_spawn_and_extract(self):
         areas = {a["label"]: a for a in self.planner.route_view("customs", ["route1"])["spawn_areas"]}
         self.assertEqual(areas["Left"]["count"], 2)
         route = self.planner.route_view("customs", ["route1"], spawn_key=areas["Left"]["key"], extract_id="e1")
-        self.assertEqual([s["text"] for s in route["stops"]], ["Ort near", "Ort far"])
+        self.assertEqual([s["text"] for s in route["stops"]], ["Place near", "Place far"])
         self.assertEqual(route["extract"], "e1")
         self.assertGreater(route["length_m"], 80)
 
     def test_extract_list_conditions_and_required_extract(self):
         route = self.planner.route_view("customs", ["route1"])
         extracts = {e["label"]: e for e in route["extracts"]}
-        self.assertNotIn("Scav-Loch", extracts)  # Scav-Extracts sind für PMCs nicht wählbar
-        self.assertEqual(extracts["Tor"]["required_by"], ["Quest route1"])
-        self.assertEqual(route["extract"], "e1")  # genau ein Pflicht-Extract wird vorgeschlagen
-        self.assertIn("Switch needed: Switch (white marker on the map)", extracts["Bezahlt"]["conditions"])  # raw name
-        self.assertTrue(any("Flare needed" in c for c in extracts["Fackel-Ausgang"]["conditions"]))
-        self.assertIn("Hand-in needed: 3× Marker", extracts["Bezahlt"]["conditions"])
-        self.assertEqual(len(extracts["Bezahlt"]["switch_points"]), 1)
-        self.assertEqual(extracts["Tor"]["conditions"], [])
+        self.assertNotIn("Scav hole", extracts)  # scav extracts cannot be chosen by PMCs
+        self.assertEqual(extracts["Gate"]["required_by"], ["Quest route1"])
+        self.assertEqual(route["extract"], "e1")  # exactly one required extract is suggested
+        self.assertIn("Switch needed: Switch (white marker on the map)", extracts["Paid"]["conditions"])  # raw name
+        self.assertTrue(any("Flare needed" in c for c in extracts["Flare exit"]["conditions"]))
+        self.assertIn("Hand-in needed: 3× Marker", extracts["Paid"]["conditions"])
+        self.assertEqual(len(extracts["Paid"]["switch_points"]), 1)
+        self.assertEqual(extracts["Gate"]["conditions"], [])
         self.assertEqual(self.planner.route_view("customs", ["route1"], extract_id="")["extract"], None)  # bewusst keiner
 
     def test_goals_without_position_are_listed_without_marker(self):
         route = self.planner.route_view("customs", ["route1", "anywhere"])
-        self.assertEqual([g["text"] for g in route["unplaced"]], ["Extrahiere"])  # Händler-Abgabe (giveItem ohne FiR) nicht
+        self.assertEqual([g["text"] for g in route["unplaced"]], ["Leave the map"])  # trader hand-in (giveItem without FiR) is not listed
         self.assertEqual(route["unplaced"][0]["quest_name"], "Quest route1")
-        self.assertEqual({s["id"] for s in route["stops"]}, {"route1:far", "route1:near"})  # positionierte nicht doppelt
+        self.assertEqual({s["id"] for s in route["stops"]}, {"route1:far", "route1:near"})  # placed ones are not listed twice
 
     def test_map_variants_follow_level_and_hide_tutorial(self):
         catalog = self.planner.catalog()
         names = lambda: sorted(m["normalizedName"] for m in self.planner._variants(catalog, "ground-zero"))
-        self.assertEqual(names(), ["ground-zero-21"])  # Level 35: weder Variante bis Level 20 noch Tutorial
+        self.assertEqual(names(), ["ground-zero-21"])  # level 42: neither the variant up to level 20 nor the tutorial
         self.planner.setup({"pmc_level": 10, "faction": "USEC", "mode": "pve", "log_dir": self.logs})
         self.assertEqual(names(), ["ground-zero", "ground-zero-21"])
 
     def test_switch_on_every_extract_is_only_a_weak_hint(self):
         catalog = self.planner.catalog()
         for extract in catalog.maps[CUSTOMS]["extracts"]:
-            extract["switches"] = ["s1"]  # wie auf Customs: derselbe Schalter an allen Extracts
+            extract["switches"] = ["s1"]  # like on Customs: the same switch on all extracts
         extracts = {e["label"]: e for e in self.planner.route_view("customs", ["route1"])["extracts"]}
-        self.assertFalse(extracts["Tor"]["warn"])
-        self.assertTrue(extracts["Tor"]["conditions"][0].startswith("Switch per data"))
-        self.assertTrue(extracts["Bezahlt"]["warn"])  # die Bezahlung bleibt eine harte Bedingung
-        self.assertTrue(extracts["Fackel-Ausgang"]["warn"])  # ebenso die Leuchtfackel
+        self.assertFalse(extracts["Gate"]["warn"])
+        self.assertTrue(extracts["Gate"]["conditions"][0].startswith("Switch per data"))
+        self.assertTrue(extracts["Paid"]["warn"])  # the payment stays a hard condition
+        self.assertTrue(extracts["Flare exit"]["warn"])  # and so does the flare
 
     def test_real_switch_is_a_hard_condition(self):
         extracts = {e["label"]: e for e in self.planner.route_view("customs", ["route1"])["extracts"]}
-        self.assertTrue(extracts["Bezahlt"]["warn"])
-        self.assertFalse(extracts["Tor"]["warn"])
+        self.assertTrue(extracts["Paid"]["warn"])
+        self.assertFalse(extracts["Gate"]["warn"])
 
     def test_manual_order_is_kept(self):
         order = ["route1:far", "route1:near"]
@@ -281,7 +281,7 @@ class ServiceTests(Base):
         filename, document = self.planner.export_html("customs", ["route1", "pack"], order=["route1:far", "route1:near"])
         self.assertTrue(os.path.isfile(os.path.join(self.root, "export", filename)))
         self.assertIn("Raid plan · Customs", document)
-        self.assertLess(document.index("Ort far"), document.index("Ort near"))
+        self.assertLess(document.index("Place far"), document.index("Place near"))
         self.assertNotIn("<script", document)
 
     def test_missing_log_dir_degrades_gracefully(self):
@@ -351,7 +351,7 @@ class ServerTests(Base):
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(data)["filename"].endswith(".html"))
         self.assertEqual(self.request("POST", "/api/route", {"map": "gibtsnicht", "quests": []}, headers)[0], 404)
-        self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # ohne Header
+        self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # without the header
 
     def test_anywhere_and_override_many_endpoints(self):
         headers = {"X-Planner": "1"}

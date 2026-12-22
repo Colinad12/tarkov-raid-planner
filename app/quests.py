@@ -1,12 +1,12 @@
-"""Quest-Graph: Karten-Zuordnung, Rückwärts-Inferenz und Verfügbarkeit.
+"""Quest graph: map assignment, backward inference and availability.
 
-Der abgeleitete Stand ist ein Vorschlag. Rangfolge der Quellen: Override > Log-Event > Inferenz > berechnet.
+The derived state is a suggestion. Order of the sources: override > log event > inference > computed.
 """
 from . import mapgroups
 
-# Zustände. "started_min" = mindestens angenommen, "closed" = abgegeben oder fehlgeschlagen (unklar welches).
+# States. "started_min" = at least accepted, "closed" = handed in or failed (unclear which).
 KNOWN = {"active", "done", "failed"}
-# Bei widersprüchlicher Inferenz gewinnt der aussagekräftigere Zustand.
+# With contradicting inference the more informative state wins.
 _STRENGTH = {"done": 4, "failed": 3, "closed": 2, "started_min": 1}
 
 
@@ -43,7 +43,7 @@ class Catalog:
         return self._groups[task_id]
 
     def map_choices(self):
-        """Gruppen für die Kartenauswahl: (Schlüssel, Name), ohne versteckte und ohne Karten ohne Quests."""
+        """Groups for the map choice: (key, name), without hidden maps and without maps that have no quests."""
         return sorted((key, name) for key, name in self.group_names.items()
                       if key not in mapgroups.HIDDEN and self.tasks_on(key))
 
@@ -54,7 +54,7 @@ class Catalog:
         return [t for tid, t in self.tasks.items() if not self._groups[tid]]
 
     def predecessors(self, task_id):
-        """Alle Vorgänger rekursiv (ohne die Quest selbst)."""
+        """All prerequisites, recursively (without the quest itself)."""
         seen, stack = set(), [task_id]
         while stack:
             for req in self.tasks.get(stack.pop(), {}).get("taskRequirements", []):
@@ -65,10 +65,10 @@ class Catalog:
 
 
 def known_states(log_status, overrides):
-    """Bekannte Stände: Log (started/done/failed) und manuelle Overrides. -> {id: (zustand, quelle)}
+    """Known states: log (started/done/failed) and manual overrides. -> {id: (state, source)}
 
-    Ein Override gewinnt gegen alle Log-Events bis zu seinem Zeitpunkt. Ein neueres Log-Event (z. B. die Abgabe
-    nach "Ziel erfüllt") löst ihn ab, ohne dass profile.json angefasst wird. Overrides ohne "ts" gelten immer.
+    An override wins over all log events up to its time. A newer log event (e.g. the hand-in
+    after "objectives done") replaces it without touching profile.json. Overrides without "ts" always count.
     """
     states = {}
     for quest, info in log_status.items():
@@ -81,13 +81,13 @@ def known_states(log_status, overrides):
 
 
 def infer(catalog, states):
-    """Rückwärts-Inferenz über taskRequirements. Ändert nur Quests ohne bekannten Stand.
+    """Backward inference over taskRequirements. Only changes quests without a known state.
 
-    - ['complete']                 -> Vorgänger erledigt
-    - enthält 'active'             -> Vorgänger mindestens angenommen
-    - ['failed']                   -> Vorgänger fehlgeschlagen
-    - ['complete','failed']        -> Vorgänger abgeschlossen (erledigt oder fehlgeschlagen)
-    Jede Quest, die einen Stand hat, setzt voraus, dass ihre Anforderungen erfüllt waren. Das gilt rekursiv.
+    - ['complete']                 -> prerequisite done
+    - contains 'active'            -> prerequisite at least accepted
+    - ['failed']                   -> prerequisite failed
+    - ['complete','failed']        -> prerequisite closed (done or failed)
+    Every quest that has a state implies that its requirements were met. This holds recursively.
     """
     result = dict(states)
     stack = [tid for tid in states if tid in catalog.tasks]
@@ -118,13 +118,13 @@ def _satisfies(state, wanted):
 
 
 def classify(catalog, states, level=None, faction=None):
-    """Ordnet jede Quest einer Kategorie zu.
+    """Puts every quest into a category.
 
-    active / done / failed          bekannt oder abgeleitet ("source" sagt woher), active ggf. mit "ready"
-    available                       Vorgänger erfüllt, Level passt, Fraktion passt, nicht blockiert
-    locked                          Vorgänger fehlen
-    level                           Vorgänger erfüllt, aber PMC-Level zu niedrig
-    blocked                         eine ausschließende Quest ist bereits erledigt
+    active / done / failed          known or derived ("source" says where from), active possibly with "ready"
+    available                       prerequisites met, level fits, faction fits, not blocked
+    locked                          prerequisites missing
+    level                           prerequisites met, but PMC level too low
+    blocked                         a mutually exclusive quest is already done
     other_faction                   belongs to the other faction
     gated                           needs story/trader progress or a trader loyalty level the log cannot show ("gate"
                                     holds the reason)
@@ -133,7 +133,7 @@ def classify(catalog, states, level=None, faction=None):
     for tid, task in catalog.tasks.items():
         state, source = states.get(tid, (None, None))
         if state in ("active", "started_min", "ready"):
-            # "ready" = alle Ziele erfüllt, nur noch abzugeben: zählt als aktiv, braucht aber keinen Raid mehr.
+            # "ready" = all objectives done, only the hand-in is left: counts as active but needs no raid any more.
             out[tid] = {"category": "active", "source": source, "ready": state == "ready"}
         elif state in ("done",):
             out[tid] = {"category": "done", "source": source}

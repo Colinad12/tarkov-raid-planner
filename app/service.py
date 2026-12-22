@@ -1,6 +1,6 @@
-"""Die Logik hinter der Weboberfläche. Der Server (server.py) leitet nur Anfragen hierher weiter.
+"""The logic behind the web interface. The server (server.py) only passes requests on to this module.
 
-Alle Pfade hängen an einem Wurzelordner, damit der Planer ohne harte Pfade aus jedem entpackten Ordner läuft.
+All paths hang off one root folder so that the planner runs from any unpacked folder without hard-coded paths.
 """
 import os
 import threading
@@ -12,12 +12,12 @@ TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragm
                 "Lightkeeper", "Ref", "BTR Driver"]
 CATEGORY_SHOWN = ("active", "available")
 SECTIONS = ("keys", "bring", "find", "handin", "notes")
-# Ziel-Typen, die im Raid erledigt werden. Abgaben beim Händler, Level, Skills usw. gehören nicht in die Route.
+# Objective types that are done in a raid. Trader hand-ins, levels, skills etc. do not belong into the route.
 RAID_TYPES = {"shoot", "extract", "findItem", "findQuestItem", "plantItem", "plantQuestItem", "mark", "useItem", "visit"}
 
 
 class SetupError(ValueError):
-    """Ungültige Eingabe bei der Ersteinrichtung. Die Meldung ist für die Oberfläche gedacht."""
+    """Invalid input, e.g. during the first setup. The message is meant for the interface."""
 
 
 class Planner:
@@ -38,7 +38,7 @@ class Planner:
         return config.load(self.config_path)
 
     def catalog(self):
-        """Katalog aus data/cache.json, wird bei geänderter Datei neu geladen. None, wenn keine Daten vorhanden."""
+        """Catalog from data/cache.json, reloaded when the file changes. None if there is no data."""
         try:
             stamp = os.stat(self.cache_path).st_mtime
         except OSError:
@@ -51,8 +51,8 @@ class Planner:
             return self._catalog
 
     def log_dir(self):
-        """Konfigurierter Logordner. Wird einmal automatisch gefunden und dann gespeichert, damit nicht bei jedem
-        Karten-Wechsel alle Laufwerke durchsucht werden (ein getrenntes Netzlaufwerk würde das ausbremsen)."""
+        """Configured log folder. It is found automatically once and then saved, so that not every
+        map change searches all drives (a disconnected network drive would slow that down)."""
         cfg = self.config()
         if cfg["log_dir"] and os.path.isdir(cfg["log_dir"]):
             return cfg["log_dir"]
@@ -105,7 +105,7 @@ class Planner:
     # --- Log-Abgleich -----------------------------------------------------------------------------------------
 
     def sync(self):
-        """Inkrementeller Abgleich mit den Logs. Ohne Logordner läuft der Planer nur mit manuellen Markierungen weiter."""
+        """Incremental sync with the logs. Without a log folder the planner keeps working with manual marks only."""
         started = time.perf_counter()
         log_dir = self.log_dir()
         if not log_dir or not os.path.isdir(log_dir):
@@ -136,13 +136,13 @@ class Planner:
         return [{"key": key, "name": name} for key, name in catalog.map_choices()]
 
     def anywhere_ids(self):
-        """Quests, die der Nutzer als "Any location" markiert hat."""
+        """Quests the user has marked as "any location"."""
         return set(profile.load(self.profile_path)["anywhere"])
 
     def _quest_row(self, catalog, task, info, overrides, flagged=(), automatic=False):  # automatic: location is "any"
         row = info[task["id"]]
         trader = catalog.traders.get(task["trader"], {}).get("name", "?")
-        # any_location: "manual" = vom Nutzer markiert, "auto" = laut Daten an keine Karte gebunden, sonst None
+        # any_location: "manual" = marked by the user, "auto" = tied to no map by the data, otherwise None
         any_location = "manual" if task["id"] in flagged else ("auto" if automatic else None)
         return {"id": task["id"], "name": task["name"], "trader": trader, "level": task.get("minPlayerLevel", 0),
                 "category": row["category"], "source": row["source"], "ready": bool(row.get("ready")),
@@ -158,7 +158,7 @@ class Planner:
         return sorted(rows, key=key)
 
     def map_view(self, group):
-        """Alles für die Missionsliste einer Karte. Gleicht vorher mit dem Log ab."""
+        """Everything for the quest list of a map. Syncs with the log first."""
         catalog = self.catalog()
         if catalog is None or group not in dict(catalog.map_choices()):
             return None
@@ -168,8 +168,8 @@ class Planner:
                 "unknown_quests": sorted(q for q in log_status if q not in catalog.tasks),
                 "active": [], "available": [], "anywhere_active": [], "anywhere_available": [], "gated": [], "hidden": {}}
         flagged = self.anywhere_ids()
-        free = {t["id"]: t for t in catalog.tasks_anywhere()}  # laut Daten an keine Karte gebunden
-        free.update({i: catalog.tasks[i] for i in flagged if i in catalog.tasks})  # vom Nutzer als Any location markiert
+        free = {t["id"]: t for t in catalog.tasks_anywhere()}  # tied to no map by the data
+        free.update({i: catalog.tasks[i] for i in flagged if i in catalog.tasks})  # marked as any location by the user
         bound = [t for t in catalog.tasks_on(group) if t["id"] not in flagged]
         for bucket, tasks in (("", bound), ("anywhere_", list(free.values()))):
             for task in tasks:
@@ -185,7 +185,7 @@ class Planner:
         return view
 
     def predecessors(self, quest_id):
-        """Vorgänger einer Quest mit ihrem aktuellen Stand, nur auf Wunsch angezeigt."""
+        """Prerequisites of a quest with their current state, only shown on request."""
         catalog = self.catalog()
         if catalog is None or quest_id not in catalog.tasks:
             return None
@@ -195,7 +195,7 @@ class Planner:
                 "bulk_marked": sum(1 for o in overrides.values() if o.get("via") == quest_id)}
 
     def plan(self, group, quest_ids):
-        """Benötigte Items je gewählter Quest und zusammengefasste Packliste."""
+        """Needed items per chosen quest and the combined packing list."""
         catalog = self.catalog()
         if catalog is None or group not in dict(catalog.map_choices()):
             return None
@@ -229,7 +229,7 @@ class Planner:
                                       "key": f"{row['section']}:{'|'.join(row['alts'])}:{int(row['fir'])}"})
         return result
 
-    # --- Karte und Route --------------------------------------------------------------------------------------
+    # --- Map and route ----------------------------------------------------------------------------------------
 
     def _geo(self, group):
         meta = mapassets.load(self.maps_dir).get(group)
@@ -242,7 +242,7 @@ class Planner:
         return {"x": x, "z": z, "u": min(1, max(0, u)), "v": min(1, max(0, v)), "outside": outside}
 
     def _stops(self, catalog, tasks, group, mapgeo):
-        """Ein Stop je Ziel mit Position auf dieser Karte. Mehrere Punkte eines Ziels sind Alternativen."""
+        """One stop per objective with a position on this map. Several points of one objective are alternatives."""
         stops = []
         for index, task in enumerate(tasks):
             for objective in task["objectives"]:
@@ -251,7 +251,7 @@ class Planner:
                     if catalog.group_of.get(spot["map"]) == group:
                         raw += spot["positions"]
                 seen, points = set(), []
-                for position in raw:  # dieselbe Position auf Karten-Varianten (z. B. Ground Zero / 21+) nur einmal
+                for position in raw:  # the same position on map variants (e.g. Ground Zero / 21+) only once
                     key = (round(position["x"]), round(position["z"]))
                     if key not in seen:
                         seen.add(key)
@@ -263,7 +263,7 @@ class Planner:
         return stops
 
     def _unplaced(self, catalog, tasks, group, placed_ids, flagged=()):
-        """Raid-Ziele dieser Karte ohne Position. Sie stehen in der Liste, nur eben ohne Marker."""
+        """Raid objectives of this map without a position. They are listed, just without a marker."""
         result = []
         for index, task in enumerate(tasks):
             found_sets = {frozenset(o["items"]) for o in task["objectives"] if o["type"] == "findItem" and o.get("items")}
@@ -275,13 +275,13 @@ class Planner:
                 if kind not in RAID_TYPES and not (kind == "giveItem" and objective.get("foundInRaid")):
                     continue
                 if kind == "giveItem" and objective.get("items") and frozenset(objective["items"]) in found_sets:
-                    continue  # "Gib X ab" ist mit dem passenden "Finde X" schon abgedeckt
+                    continue  # "Hand in X" is already covered by the matching "Find X"
                 result.append({"id": stop_id, "quest": task["id"], "quest_name": task["name"], "text": objective["description"],
                                "type": kind, "optional": bool(objective.get("optional")), "color": index % 8})
         return result
 
     def _variants(self, catalog, group):
-        """Karten-Varianten, die für das konfigurierte Level gelten (z. B. Ground Zero bis Level 20 oder ab 21)."""
+        """Map variants that apply to the configured level (e.g. Ground Zero up to level 20, or from 21)."""
         level = self.config()["pmc_level"]
         maps = [m for m in catalog.maps.values()
                 if catalog.group_of[m["id"]] == group and m["normalizedName"] not in mapgroups.HIDDEN]
@@ -300,8 +300,8 @@ class Planner:
         result = []
         for entry in variants:
             switches = {s["id"]: s for s in entry["switches"]}
-            # Ein Schalter, der an jedem Extract der Karte hängt (Customs: 28 von 28), ist ein Datenartefakt und
-            # keine echte Bedingung. Er wird nur als schwacher Hinweis gezeigt.
+            # A switch that hangs on every extract of the map (Customs: 28 of 28) is a data artifact and
+            # not a real condition. It is only shown as a weak hint.
             on_every_extract = set.intersection(*[set(e.get("switches") or []) for e in entry["extracts"]]) \
                 if len(entry["extracts"]) > 1 else set()
             for extract in entry["extracts"]:
@@ -341,7 +341,7 @@ class Planner:
         return sorted(result, key=lambda e: e["label"].lower())
 
     def route_view(self, group, quest_ids, spawn_key=None, extract_id=None, order=None):
-        """Karte, Stops, Spawn-Gegenden und Extracts. Die Reihenfolge kommt aus Nearest-Neighbour oder aus `order`."""
+        """Map, stops, spawn areas and extracts. The order comes from nearest neighbour or from `order`."""
         catalog = self.catalog()
         if catalog is None or group not in dict(catalog.map_choices()):
             return None
@@ -355,13 +355,13 @@ class Planner:
         spawns = [s for m in self._variants(catalog, group) for s in m["spawns"]]
         areas = route.spawn_areas(spawns, mapgeo.project)
         extract = next((e for e in extracts if e["id"] == extract_id), None)
-        if extract is None and extract_id is None:  # nicht gewählt (anders als "" = bewusst keiner): Quest-Pflicht vorschlagen
+        if extract is None and extract_id is None:  # not chosen (unlike "" = deliberately none): suggest the extract a quest requires
             wanted = [e for e in extracts if e["required_by"]]
             extract = wanted[0] if len(wanted) == 1 else None
         area = next((a for a in areas if a["key"] == spawn_key), None)
         start = (area["x"], area["z"]) if area else None
         end = (extract["x"], extract["z"]) if extract else None
-        if order:  # manuelle Reihenfolge (Drag & Drop): jeder Stop wird an seinem nächstgelegenen Punkt besucht
+        if order:  # manual order (drag and drop): every stop is visited at its nearest point
             ids = [i for i in order if i in stops] + [i for i in stops if i not in order]
             ordered, here = [], start
             for stop_id in ids:
@@ -383,7 +383,7 @@ class Planner:
                 "length_m": round(route.total_length([(s, (p["x"], p["z"])) for s, p in ordered], start, end))}
 
     def export_html(self, group, quest_ids, spawn_key=None, extract_id=None, order=None):
-        """Baut die eigenständige HTML-Datei und legt eine Kopie in export/ ab. Gibt (Dateiname, HTML) zurück."""
+        """Builds the standalone HTML file and saves a copy in export/. Returns (file name, HTML)."""
         catalog = self.catalog()
         plan = self.plan(group, quest_ids)
         view = self.route_view(group, quest_ids, spawn_key, extract_id, order)
@@ -425,7 +425,7 @@ class Planner:
             profile.save(self.profile_path, data)
 
     def set_overrides(self, quest_ids, state):
-        """Setzt mehrere Quests auf einmal (z. B. "Mark all done"). Gleiche Regeln wie set_override."""
+        """Sets several quests at once (e.g. "Mark all done"). Same rules as set_override."""
         catalog = self.catalog()
         known = [q for q in quest_ids if catalog is not None and q in catalog.tasks]
         with self._lock:

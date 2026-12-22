@@ -72,7 +72,7 @@ details.group > summary { cursor: pointer; color: var(--muted); margin: 14px 0 6
 .pack .done { text-decoration: line-through; color: var(--muted); }
 .pack .for { color: var(--muted); font-size: 12.5px; display: block; }
 
-/* Karte und Route */
+/* Map and route */
 .route-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 8px; }
 .route-controls label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-width: 150px; }
 .route-controls select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; }
@@ -104,13 +104,13 @@ details.group > summary { cursor: pointer; color: var(--muted); margin: 14px 0 6
 .extract-info { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); font-size: 14px; }
 .extract-info ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 
-/* Auswahlleiste mit "Route starten" */
+/* Selection bar with "Start route" */
 .selbar { position: sticky; top: -14px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin: -14px -16px 10px; padding: 10px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .head-actions { display: flex; gap: 6px; }
 button.primary:disabled { background: var(--panel-2); color: var(--muted); border-color: var(--line); }
 
-/* Routen-Modus: große Karte links, Stops mit Häkchen rechts */
+/* Route mode: large map on the left, stops with checkboxes on the right */
 .noscroll { overflow: hidden; }
 .routemode { position: fixed; left: 0; right: 0; bottom: 0; top: var(--top, 54px); z-index: 20; background: var(--bg);
   display: grid; grid-template-columns: minmax(0, 1fr) 430px; }

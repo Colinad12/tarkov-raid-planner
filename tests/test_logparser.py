@@ -37,7 +37,7 @@ class ParseEvents(unittest.TestCase):
         self.assertEqual(skipped, 0)
 
     def test_text_field_is_ignored(self):
-        # Auf Abgaben steht im echten Log ebenfalls "quest started".
+        # On hand-ins the real log also says "quest started".
         events, _, _ = self.parse(chat("2025-03-12 20:58:05.494", 12, "ccc", "successMessageText", 5))
         self.assertEqual(events[0]["s"], "done")
 
@@ -59,7 +59,7 @@ class ParseEvents(unittest.TestCase):
         events, until, _ = logparser.parse_events(data)
         self.assertEqual([e["q"] for e in events], ["aaa"])
         self.assertEqual(until, len(full.encode()))
-        # Beim nächsten Abgleich ist der Block vollständig.
+        # At the next sync the block is complete.
         rest = (full + second).encode()[until:]
         events, until2, _ = logparser.parse_events(rest, until)
         self.assertEqual([e["q"] for e in events], ["bbb"])

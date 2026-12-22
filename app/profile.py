@@ -1,17 +1,17 @@
-"""profile.json: manuelle Quest-Overrides. Sie gewinnen immer gegen den Log-Parser und werden nie überschrieben.
+"""profile.json: manual quest overrides. They win over the log parser and are never overwritten by it.
 
 Format: {"overrides": {"<questId>": {"state": "done"|"active"|"ready"|"failed", "via": "<questId>"|null,
-                                     "ts": <Unix-Sekunden>, "at": "<Zeit>"}}}
-"ts" ist der Zeitpunkt der Markierung: Ein Log-Event, das danach eintritt (z. B. die Abgabe nach "Ziel erfüllt"),
-löst die Markierung ab. Markierungen ohne "ts" gelten immer.
-"via" merkt sich, welche Quest per "alle Vorgänger erledigt" diese Markierung ausgelöst hat. So lassen
-sich solche Sammel-Markierungen in der UI ausblenden oder gemeinsam zurücknehmen.
+                                     "ts": <Unix seconds>, "at": "<time>"}}}
+"ts" is the time of the mark: a log event that happens afterwards (e.g. the hand-in after "objectives done")
+replaces the mark. Marks without "ts" always count.
+"via" remembers which quest caused this mark through "mark all prerequisites as done". That way such bulk
+marks can be hidden in the UI or undone together.
 """
 import json
 import os
 import time
 
-STATES = ("done", "active", "ready", "failed")  # ready = "Ziel erfüllt", im Log nicht ableitbar
+STATES = ("done", "active", "ready", "failed")  # ready = "objectives done", cannot be derived from the log
 
 
 def load(path):
@@ -28,7 +28,7 @@ def load(path):
 
 
 def set_anywhere(profile, quest_id, flag):
-    """Markiert eine Quest als "Any location": Sie erscheint dann auf jeder Karte und alle ihre Ziele zählen."""
+    """Marks a quest as "any location": it then shows up on every map and all of its objectives count."""
     if flag:
         profile.setdefault("anywhere", {})[quest_id] = True
     else:
@@ -55,7 +55,7 @@ def clear_override(profile, quest_id):
 
 
 def mark_predecessors_done(profile, catalog, quest_id):
-    """Setzt alle Vorgänger als erledigt, außer solche mit bereits gesetztem eigenem Override."""
+    """Marks all prerequisites as done, except those that already have an override of their own."""
     marked = []
     for pred in sorted(catalog.predecessors(quest_id)):
         if pred not in profile["overrides"]:
@@ -65,6 +65,6 @@ def mark_predecessors_done(profile, catalog, quest_id):
 
 
 def clear_bulk(profile, via):
-    """Nimmt alle Markierungen zurück, die durch "Vorgänger erledigt" von dieser Quest ausgelöst wurden."""
+    """Undoes all marks that this quest caused through "prerequisites done"."""
     for quest_id in [q for q, o in profile["overrides"].items() if o.get("via") == via]:
         del profile["overrides"][quest_id]

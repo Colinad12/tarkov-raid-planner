@@ -1,7 +1,7 @@
-# Persönliche Daten: Account-nahe Logs, Level, Markierungen. Nie weitergeben oder committen.
+# Personal data: account-related logs, level, marks. Never hand on or commit.
 user/
 
-# Portables Python (wird von start.bat bei Bedarf geladen) und lokale Exporte
+# Portable Python (downloaded by start.bat when needed) and local exports
 python/
 export/
 

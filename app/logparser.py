@@ -1,10 +1,10 @@
-"""Liest Quest-Events aus den push-notifications-Logs von Escape from Tarkov.
+"""Reads quest events from the push-notifications logs of Escape from Tarkov.
 
-BRICHT BEI PATCHES ZUERST: Header-Format, message.type-Werte und templateId-Suffixe
-stehen in docs/log-format.md und wurden an EFT 1.3.5.1.49322 verifiziert.
+BREAKS ON PATCHES FIRST: header format, message.type values and templateId suffixes
+are described in docs/log-format.md and were verified against EFT 1.3.5.1.49322.
 
-Es werden nur Quest-ID, Eventtyp, Zeit und Händler-ID gespeichert, nie Account-IDs
-oder sonstige Inhalte der Nachrichten.
+Only quest id, event type, time and trader id are stored, never account ids
+or any other content of the messages.
 """
 import json
 import os
@@ -12,7 +12,7 @@ import re
 
 CACHE_VERSION = 1
 
-# Kopfzeile jedes Logeintrags, z. B. "2025-03-13 20:12:03.123|1.3.5.1.49322|Info|push-notifications|..."
+# Header line of every log entry, e.g. "2025-03-13 20:12:03.123|1.3.5.1.49322|Info|push-notifications|..."
 _HEADER = re.compile(rb"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\|[^\r\n]*", re.MULTILINE)
 _NOTIFICATION = re.compile(rb"\|Got notification \| (\w+)\s*$")
 
@@ -20,17 +20,17 @@ _NOTIFICATION = re.compile(rb"\|Got notification \| (\w+)\s*$")
 _EVENT_KINDS = {
     (10, "description"): "started",
     (12, "successMessageText"): "done",
-    (11, "failMessageText"): "failed",  # im Log bisher nie gesehen
+    (11, "failMessageText"): "failed",  # never seen in the log so far
 }
 
-# Die Stunde hat teils keine führende Null: "log_2025.03.13_0-12-09_1.3.5.1.49322"
+# The hour sometimes has no leading zero: "log_2025.03.13_0-12-09_1.3.5.1.49322"
 _SESSION_DIR = re.compile(r"^log_(\d{4}\.\d\d\.\d\d)_(\d{1,2})-(\d\d)-(\d\d)_")
 
 
 def find_push_logs(log_dir):
-    """Liefert (sitzung, pfad) für alle push-notifications_*.log, sortiert nach Sitzung.
+    """Returns (session, path) for all push-notifications_*.log files, sorted by session.
 
-    Die Sitzungskennung ist der Ordnername mit zweistelliger Stunde, damit sie sich als Text sortieren lässt.
+    The session id is the folder name with a two-digit hour so that it sorts correctly as text.
     """
     found = []
     for entry in os.listdir(log_dir):
@@ -47,7 +47,7 @@ def find_push_logs(log_dir):
 
 
 def detect_mode(session_dir):
-    """'pve' oder 'pvp' nach Mehrheit der Gateway-Hosts im backend-Log der Sitzung."""
+    """'pve' or 'pvp', by majority of the gateway hosts in the backend log of the session."""
     pve = pvp = 0
     for name in os.listdir(session_dir):
         if "backend_" in name and name.endswith(".log"):
@@ -63,9 +63,9 @@ def detect_mode(session_dir):
 def parse_events(data, base_offset=0):
     """Parst Logbytes ab einem Eintragsanfang.
 
-    Gibt (events, parsed_until, skipped) zurück. parsed_until ist der absolute Byte-Offset
-    hinter dem letzten vollständig gelesenen Eintrag. Ein unvollständiger letzter
-    Notification-Block bleibt davor stehen und wird beim nächsten Abgleich erneut gelesen.
+    Returns (events, parsed_until, skipped). parsed_until is the absolute byte offset
+    behind the last completely read entry. An incomplete last
+    notification block stays in front of it and is read again at the next sync.
     """
     starts = [m.start() for m in _HEADER.finditer(data)]
     events, skipped = [], 0
@@ -79,7 +79,7 @@ def parse_events(data, base_offset=0):
         notification = _NOTIFICATION.search(header)
         if notification is None:
             if is_last and header_end < 0:
-                break  # Kopfzeile noch nicht fertig geschrieben
+                break  # header line not completely written yet
             parsed_until = base_offset + end
             continue
         body = block[header_end + 1:] if header_end >= 0 else b""
@@ -87,7 +87,7 @@ def parse_events(data, base_offset=0):
             payload = json.loads(body.decode("utf-8", "replace"))
         except ValueError:
             if is_last:
-                break  # halb geschriebener Block am Dateiende
+                break  # half-written block at the end of the file
             skipped += 1
             parsed_until = base_offset + end
             continue
@@ -132,10 +132,10 @@ def save_cache(path, cache):
 
 
 def sync(log_dir, cache_path):
-    """Inkrementeller Abgleich. Liest nur neue oder gewachsene Dateien ab dem gespeicherten Offset.
+    """Incremental sync. Reads only new or grown files, starting at the stored offset.
 
-    Gibt (cache, statistik) zurück. Der Cache enthält pro Datei Offset, Größe, mtime, Modus
-    und die geparsten Quest-Events.
+    Returns (cache, stats). The cache holds per file the offset, size, mtime, mode
+    and the parsed quest events.
     """
     cache = load_cache(cache_path)
     files = cache["files"]
@@ -149,7 +149,7 @@ def sync(log_dir, cache_path):
         if entry and entry["size"] == info.st_size and entry["mtime"] == info.st_mtime:
             continue
         if entry is None or info.st_size < entry["offset"]:
-            entry = {"session": session, "offset": 0, "events": []}  # neu oder ersetzt
+            entry = {"session": session, "offset": 0, "events": []}  # new or replaced
         with open(path, "rb") as handle:
             handle.seek(entry["offset"])
             data = handle.read()
@@ -162,13 +162,13 @@ def sync(log_dir, cache_path):
         stats["skipped_blocks"] += skipped
         stats["new_events"] += len(events)
     for path in set(files) - present:
-        del files[path]  # Sitzungsordner wurde gelöscht
+        del files[path]  # session folder was deleted
     save_cache(cache_path, cache)
     return cache, stats
 
 
 def derive_status(cache, mode="pve"):
-    """Letzter Event je Quest. Sortiert nach (dt, Sitzung, Offset). Nur Sitzungen im gewählten Modus."""
+    """Last event per quest. Sorted by (dt, session, offset). Only sessions in the chosen mode."""
     latest = {}
     for entry in cache["files"].values():
         if entry.get("mode") not in (mode, None):
@@ -182,6 +182,6 @@ def derive_status(cache, mode="pve"):
 
 
 def log_stand(cache):
-    """Zeitpunkt (mtime) der zuletzt geänderten gelesenen Logdatei, für die Statusanzeige."""
+    """Time (mtime) of the most recently changed log file that was read, for the status display."""
     times = [e["mtime"] for e in cache["files"].values()]
     return max(times) if times else None

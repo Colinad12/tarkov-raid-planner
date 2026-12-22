@@ -1,10 +1,10 @@
-"""Holt die Spieldaten von json.tarkov.dev und schreibt den schlanken Offline-Cache data/cache.json.
+"""Fetches the game data from json.tarkov.dev and writes the slim offline cache data/cache.json.
 
-BRICHT BEI PATCHES ZUERST: Endpunkte und Feldnamen. Der GraphQL-Server api.tarkov.dev ist abgeschaltet
-(HTTP 410), die flachen JSON-Dateien sind der Ersatz. Felder und Größen stehen in docs/api.md.
+BREAKS ON PATCHES FIRST: endpoints and field names. The GraphQL server api.tarkov.dev is retired
+(HTTP 410), the flat JSON files are the replacement. Fields and sizes are described in docs/api.md.
 
-Der Cache enthält nur das, was der Planer braucht, und bereits die übersetzten Texte. Danach läuft
-alles offline. An die API geht nichts Persönliches, nur GET-Anfragen auf öffentliche Dateien.
+The cache only holds what the planner needs, with the texts already translated. After that
+everything runs offline. Nothing personal goes to the API, only GET requests for public files.
 """
 import gzip
 import json
@@ -16,15 +16,15 @@ BASE = "https://json.tarkov.dev"
 USER_AGENT = "tarkov-raid-planner (local personal tool)"
 DATASETS = ("tasks", "maps", "items", "traders")
 
-# Listen mit mehr Einträgen (z. B. "irgendein Item", sellItem mit 3500 Items) werden nicht gespeichert.
+# Lists with more entries (e.g. "any item", sellItem with 3500 items) are not stored.
 MAX_ALTERNATIVES = 60
 
-# Aus den Zielen entfernt, weil schwer und nicht für die Planung gebraucht (zones/possibleLocations werden gekürzt).
+# Removed from the objectives because they are heavy and not needed for planning (zones/possibleLocations get trimmed).
 _OBJECTIVE_DROP = {"zones", "possibleLocations"}
 
 
 def fetch(path):
-    """Lädt eine JSON-Datei (gzip) und gibt (Daten, Last-Modified) zurück."""
+    """Downloads a JSON file (gzip) and returns (data, Last-Modified)."""
     request = urllib.request.Request(BASE + path, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(request, timeout=180) as response:
         body = response.read()
@@ -35,9 +35,9 @@ def fetch(path):
 
 
 def fetch_all(mode, lang, progress=print):
-    """Lädt alle Datensätze samt Übersetzungen (gewählte Sprache und Englisch als Rückfall)."""
+    """Downloads all datasets with their translations (chosen language, English as fallback)."""
     raw, stamps = {}, {}
-    # Hauptdatei, gewählte Sprache und Englisch als Rückfall. Ist Englisch gewählt, ist es nur einmal dabei.
+    # Main file, chosen language and English as fallback. If English is chosen it is only included once.
     suffixes = ["", f"_{lang}"] + (["_en"] if lang != "en" else [])
     for name in DATASETS:
         for suffix in suffixes:
@@ -48,7 +48,7 @@ def fetch_all(mode, lang, progress=print):
 
 
 def build_cache(raw, mode, lang):
-    """Reine Funktion: Rohdaten -> schlanker Cache. Testbar ohne Netz."""
+    """Pure function: raw data -> slim cache. Testable without network."""
     strings = {}
     for name in DATASETS:
         strings[name] = {**raw.get(f"{name}_en", {}), **raw.get(f"{name}_{lang}", {})}
@@ -84,10 +84,10 @@ def build_cache(raw, mode, lang):
         tasks[task_id] = slim
         _collect_ids(slim["objectives"], item_table, used)
         _collect_ids(slim.get("neededKeys", []), item_table, used)
-    for entry in maps.values():  # Zugangsschlüssel der Karte und Bezahl-Items der Extracts
+    for entry in maps.values():  # access keys of the map and payment items of the extracts
         _collect_ids([entry["accessKeys"], [e["transferItem"] for e in entry["extracts"]]], item_table, used)
 
-    # Normale Items werden in items_<sprache> übersetzt, Quest-Items in tasks_<sprache>.
+    # Normal items are translated in items_<language>, quest items in tasks_<language>.
     item_strings = {**strings["tasks"], **strings["items"]}
     items = {}
     for item_id in used:
@@ -104,14 +104,14 @@ def build_cache(raw, mode, lang):
 
 
 def _as_dict(value):
-    """Einige Dateien liefern Dicts nach ID, andere Listen. Beides auf Dict nach ID bringen."""
+    """Some files deliver dicts by id, others lists. Brings both into a dict by id."""
     if isinstance(value, dict):
         return value
     return {entry["id"]: entry for entry in value or []}
 
 
 def _extract(entry, text):
-    """"key" ist der interne Name (Quests verweisen per exitName darauf), "name" der übersetzte Anzeigename."""
+    """"key" is the internal name (quests refer to it by exitName), "name" the translated display name."""
     return {"id": entry["id"], "key": entry.get("name"), "name": text(entry.get("name") or ""),
             "faction": entry.get("faction"),
             "position": entry.get("position"), "switches": entry.get("switches") or [],
@@ -145,7 +145,7 @@ def _slim_task(task, text):
 
 
 def _collect_ids(value, item_table, used):
-    """Sammelt alle Item-IDs, die irgendwo in einer verschachtelten Struktur als String oder id-Feld vorkommen."""
+    """Collects all item ids that occur anywhere in a nested structure as a string or id field."""
     if isinstance(value, str):
         if value in item_table:
             used.add(value)
@@ -158,14 +158,14 @@ def _collect_ids(value, item_table, used):
 
 
 def update(cache_path, mode, lang, progress=print, maps_dir=None):
-    """Lädt Spieldaten und (wenn maps_dir gesetzt) Kartenbilder. Ein Fehler bei den Bildern lässt die Daten gelten."""
+    """Downloads game data and (if maps_dir is set) map images. An error with the images leaves the data valid."""
     raw, stamps = fetch_all(mode, lang, progress)
     cache = build_cache(raw, mode, lang)
     if maps_dir:
         try:
             from . import mapassets
             mapassets.update(maps_dir, progress)
-        except Exception as error:  # Bilder sind nur Anzeige, die Planung funktioniert auch ohne
+        except Exception as error:  # images are display only, planning also works without them
             progress(f"  Map images could not be loaded: {error}")
     cache["meta"]["upstream"] = {k: v for k, v in stamps.items() if v}
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)

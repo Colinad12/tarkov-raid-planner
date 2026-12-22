@@ -1,7 +1,7 @@
-"""Erzeugt die fertige Planung als eigenständige HTML-Datei (für den zweiten Monitor).
+"""Creates the finished plan as a standalone HTML file (for the second monitor).
 
-Alles ist inline: Karte als Daten-URI, Stil, Route, Items. Kein JavaScript, keine externen Dateien, kein Netz.
-Enthält nur Spieldaten und deine Auswahl, keine Account- oder Logdaten.
+Everything is inline: map as data URI, style, route, items. No JavaScript, no external files, no network.
+Contains only game data and your selection, no account or log data.
 """
 import base64
 import html
@@ -45,7 +45,7 @@ def _e(value):
 
 
 def _label(text, alternatives):
-    """Name eines Items. Bei vielen Alternativen klappt die Liste auf (ohne JavaScript)."""
+    """Name of an item. With many alternatives the list unfolds (without JavaScript)."""
     label = _e(text)
     if alternatives:
         label = f"<details style='display:inline'><summary style='display:inline;cursor:pointer'>{label}</summary><ul>" \
@@ -88,7 +88,7 @@ def render(data):
     if data.get("image_bytes"):
         background = "<img alt='' src='data:image/svg+xml;base64," + base64.b64encode(data["image_bytes"]).decode() + "'>"
     else:
-        background = "<div class=grid></div>"  # Karten ohne Bild: Koordinatenfeld
+        background = "<div class=grid></div>"  # maps without an image: coordinate grid
 
     stop_items = []
     for stop in stops:

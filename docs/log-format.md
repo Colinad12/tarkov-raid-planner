@@ -1,22 +1,22 @@
-# Log-Format: Quest-Events in `push-notifications_*.log`
+# Log format: quest events in `push-notifications_*.log`
 
-> **Bricht bei Patches zuerst.** Alles hier beruht auf Logs von EFT 1.3.5.1.49322
-> (several sessions). Nach einem Spiel-Patch gegen echte Dateien neu prüfen.
+> **Breaks on patches first.** Everything here is based on logs of EFT 1.3.5.1.49322
+> (several sessions). After a game patch, check again against real files.
 
-## Fundort
+## Where to find it
 
 ```
-<Logordner>\log_<YYYY.MM.DD>_<HH-MM-SS>_<Version>\<YYYY.MM.DD_HH-MM-SS_Version> push-notifications_000.log
+<log folder>\log_<YYYY.MM.DD>_<HH-MM-SS>_<version>\<YYYY.MM.DD_HH-MM-SS_version> push-notifications_000.log
 ```
 
-- Ein Unterordner pro Spielsitzung. Jede Datei enthält nur die Events ihrer eigenen Sitzung.
-- Dateien per Muster `*push-notifications_*.log` suchen, nicht nur `_000` (Rotation ist möglich).
-- Die aktuelle Sitzung wächst während des Spiels. Parser müssen mit einem halb geschriebenen
-  Block am Dateiende umgehen können.
+- One sub folder per game session. Every file only contains the events of its own session.
+- The hour in the folder name can lack a leading zero (`log_2025.03.13_0-12-09_...`).
+- Search with the pattern `*push-notifications_*.log`, not only `_000` (rotation is possible).
+- The current session grows while the game runs. Parsers must cope with a half-written block at the end of the file.
 
-## Aufbau der Datei
+## Structure of the file
 
-Ein Event besteht aus einer Kopfzeile und einem mehrzeiligen JSON-Block:
+An event consists of a header line and a multi-line JSON block:
 
 ```
 2025-03-13 20:12:03.123|1.3.5.1.49322|Info|push-notifications|Got notification | ChatMessageReceived
@@ -36,97 +36,114 @@ Ein Event besteht aus einer Kopfzeile und einem mehrzeiligen JSON-Block:
 }
 ```
 
-Weitere Kopfzeilen ohne Quest-Bezug (ignorieren): `GroupMatch*`, `UserConfirmed`,
+Other header lines without quest meaning (ignore): `GroupMatch*`, `UserConfirmed`,
 `UserRoomStarted`, `RagfairOfferSold`, `ExpansionsAccountBonusesAdded`,
 `LobbyNotificationsChannel: ...`.
 
-## Quest-Events
+## Quest events
 
-Quest-Ereignisse sind `ChatMessageReceived` mit `message.type` ∈ {10, 11, 12}.
+Quest events are `ChatMessageReceived` with `message.type` in {10, 11, 12}.
 
-| `message.type` | `templateId`-Suffix   | Bedeutung        | Im Log gesehen |
-|---------------:|-----------------------|------------------|----------------|
-| 10             | `description`         | Quest angenommen | 83×            |
-| 12             | `successMessageText`  | Quest abgegeben  | 7×             |
-| 11             | `failMessageText`     | fehlgeschlagen   | 0× (Annahme aus dem Spielprotokoll, ungeprüft) |
-| 2, 4           | `0`                   | kein Quest-Bezug | ignorieren     |
+| `message.type` | `templateId` suffix   | Meaning          | Seen in the log |
+|---------------:|-----------------------|------------------|-----------------|
+| 10             | `description`         | quest accepted   | 83x             |
+| 12             | `successMessageText`  | quest handed in  | 7x              |
+| 11             | `failMessageText`     | quest failed     | 0x (assumed from the game's message scheme, unchecked) |
+| 2, 4           | `0`                   | not quest related | ignore         |
 
-Felder:
+Fields:
 
-- **Quest-ID** = erstes Token von `message.templateId` (`"<questId> <suffix>"`).
-- **Händler** = `dialogId` (gleich `message.uid`). Nur zur Gegenprüfung gegen die API, nicht zur Zuordnung.
-- **Zeit** = `message.dt` (Unix-Sekunden). Die Zeit der Kopfzeile weicht um ca. 1 s ab.
-- **`text` ignorieren.** Auf Typ-12-Nachrichten steht ebenfalls `"quest started"`.
-- `items.data[]` enthält Belohnungen. Für den Planer irrelevant, enthält interne IDs.
+- **Quest id** = first token of `message.templateId` (`"<questId> <suffix>"`).
+- **Trader** = `dialogId` (same as `message.uid`). Only a cross-check against the API, not used for assignment.
+- **Time** = `message.dt` (Unix seconds). The time in the header line differs by about 1 s.
+- **Ignore `text`.** Type 12 messages also say `"quest started"`.
+- `items.data[]` holds rewards. Irrelevant for the planner and contains internal ids.
 
-Händler-IDs (dialogId): Prapor `54cb50c76803fa8b248b4571`, Therapist `54cb57776803fa99248b456e`,
+Trader ids (dialogId): Prapor `54cb50c76803fa8b248b4571`, Therapist `54cb57776803fa99248b456e`,
 Skier `58330581ace78e27b8b10cee`, Peacekeeper `5935c25fb3acc3127c3d8cd9`,
 Mechanic `5a7c2eca46aef81a7ca2145d`, Ragman `5ac3b934156ae10c4430e83c`, Jaeger `5c0647fdd443bc2504c2d371`.
 
-## Was im Log NICHT steht (geprüft)
+## What is NOT in the log (checked)
 
-Alle Logtypen (`backend`, `application`, `output`, `errors`, `network-messages`) wurden nach
-`"qid"`, `AvailableForStart`, `AvailableForFinish`, `MarkedAsFailed` und `"status": <Zahl>` durchsucht: **0 Treffer**.
+All log types (`backend`, `application`, `output`, `errors`, `network-messages`) were searched for
+`"qid"`, `AvailableForStart`, `AvailableForFinish`, `MarkedAsFailed` and `"status": <number>`: **0 hits**.
 
-- `backend_*.log` listet nur URLs und Zeiten (`/client/quest/getMainQuestsList`), nie die Antwort.
-- `output_*.log` / `errors_*.log` enthalten Quest-Stacktraces (`Quest with id … wasn't found! Side = Pmc`),
-  keine Statuswerte.
+- `backend_*.log` only lists URLs and times (`/client/quest/getMainQuestsList`), never the response.
+- `output_*.log` / `errors_*.log` contain quest stack traces (`Quest with id ... wasn't found! Side = Pmc`),
+  no status values.
 
-Folgen:
+Consequences:
 
-1. **Der Status „Ziel erfüllt" ist aus den Logs nicht ableitbar.** Es gibt kein Event dafür.
-   Er kann nur manuell gesetzt werden (Override in `profile.json`).
-2. **„Verfügbar" gibt es im Log nie.** Das wird aus Vorgängern + Level berechnet.
-3. Fortschritt einzelner Ziele (z. B. 3/5 Kills) steht nicht im Log.
+1. **The state "objectives done" cannot be derived from the logs.** There is no event for it.
+   It can only be set by hand (override in `profile.json`).
+2. **"Available" never appears in the log.** It is computed from prerequisites, level and the extra requirements below.
+3. Progress of single objectives (e.g. 3/5 kills) is not in the log.
+4. The log only reaches back as far as the oldest session folder that still exists (about four days here). Quests
+   accepted or finished before that are invisible.
 
-## Spielmodus
+## Game mode
 
-Alle Sitzungen laufen über `gw-pve.escapefromtarkov.com` (244–1232 Requests pro Sitzung). Pro Sitzung gibt es
-nur 2 `gw-pvp`-Requests (`/client/game/mode`, Modus-Abfrage). PvE und PvP haben getrennten Quest-Fortschritt.
-Der Parser ermittelt den Modus pro Sitzung aus deren `backend_*.log`
-(Mehrheit der `gw-pve`/`gw-pvp`-Hosts) und filtert nach dem in `config.json` gewählten Modus.
+All sessions use `gw-pve.escapefromtarkov.com` (244-1232 requests per session). Each session has only 2 `gw-pvp`
+requests (`/client/game/mode`, mode query). PvE and PvP have separate quest progress.
+The parser determines the mode per session from its `backend_*.log` (majority of the `gw-pve`/`gw-pvp` hosts)
+and filters by the mode chosen in `config.json`.
 
-## Parser-Regeln
+## Parser rules
 
-1. **Blöcke, nicht Regex über die ganze Datei.** An Kopfzeilen
-   `^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\|.*\|Got notification \| (\w+)$` aufteilen, den Körper mit `json.loads` parsen.
-   Schlägt das Parsen des **letzten** Blocks fehl, gilt er als unvollständig: Offset vor diesen Block setzen und beim
-   nächsten Abgleich erneut lesen. Fehler in einem mittleren Block werden übersprungen und gezählt, nie fatal.
-2. **Klassifizieren nur nach `message.type` + Suffix** (Tabelle oben). Unbekannte Kombinationen ignorieren.
-3. **Sortierung:** `message.dt`, dann Sitzungsordner (Zeitstempel im Namen), dann Byte-Offset.
-4. **Letzter Event gewinnt:** Je Quest zählt der Event mit dem größten Sortierschlüssel.
-   10 → `active`, 12 → `done`, 11 → `failed`. Doppelte Events (gleiche Quest-ID + Typ + `dt`) sind harmlos.
-5. **Inkrementell:** Je Datei Pfad, mtime, Größe und **Byte-Offset des letzten vollständig gelesenen Blocks** speichern.
-   Ist die Datei gleich groß wie gespeichert: überspringen. Ist sie größer: ab Offset weiterlesen. Ist sie kleiner
-   (rotiert/ersetzt): komplett neu lesen und die Events dieser Datei neu aufbauen.
-6. **Rückwärts-Inferenz (wichtigste Regel für Lücken).** Jede Quest mit bekanntem Stand setzt voraus, dass ihre
-   `taskRequirements` erfüllt waren, rekursiv. Abhängig von der Status-Liste der Anforderung (`app/quests.py: infer`):
-   - genau `["complete"]` -> Vorgänger **erledigt (abgeleitet)**
-   - enthält `"active"` (`["active"]`, `["active","complete"]`) -> Vorgänger **mindestens angenommen**, nie "wäre verfügbar"
-   - `["complete","failed"]` -> Vorgänger **abgeschlossen** (erledigt oder fehlgeschlagen), nicht verfügbar
-   - `["failed"]` -> Vorgänger **fehlgeschlagen**
-   Abgeleitete Stände sind schwächer als echte Events und schwächer als Overrides. Bei widersprüchlicher Inferenz
-   gewinnt der aussagekräftigere Zustand (erledigt > fehlgeschlagen > abgeschlossen > mindestens angenommen).
-   **Grenze:** Die Inferenz erkennt nur Quests, die einen angenommenen Nachfolger im Log haben. Alte Quests am Ende
-   einer Kette ohne Nachfolger im Log bleiben unsichtbar und erscheinen als "wäre verfügbar" (siehe README/M3).
-7. **Rangfolge der Quellen:** manueller Override (`profile.json`) > echtes Log-Event > Rückwärts-Inferenz > berechnet.
-   **Ausnahme:** Jeder Override trägt den Zeitpunkt `ts` seiner Markierung. Ein Log-Event mit `dt > ts` ist neuer und
-   löst den Override ab (typisch: "Ziel erfüllt" per Klick im Raid, danach die Abgabe beim Händler). Der Abgleich ändert
-   `profile.json` dabei nie. Overrides ohne `ts` gelten immer.
-8. **Unbekannte Quest-IDs** (nicht im API-Cache) werden als „unbekannte Quest `<id>`" angezeigt, nicht verworfen.
-   Auffällig: `<quest id>`, `<quest id>` sehen nach neuen Quests aus. In M2 gegen tarkov.dev prüfen.
+1. **Blocks, not a regex over the whole file.** Split at header lines
+   `^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+\|.*\|Got notification \| (\w+)$` and parse the body with `json.loads`.
+   If parsing the **last** block fails it counts as incomplete: put the offset in front of that block and read it
+   again at the next sync. Errors in a middle block are skipped and counted, never fatal.
+2. **Classify only by `message.type` + suffix** (table above). Ignore unknown combinations.
+3. **Sorting:** `message.dt`, then session folder (timestamp in the name), then byte offset.
+4. **Last event wins:** per quest the event with the largest sort key counts.
+   10 -> `active`, 12 -> `done`, 11 -> `failed`. Duplicate events (same quest id + type + `dt`) are harmless.
+5. **Incremental:** per file store path, mtime, size and the **byte offset of the last completely read block**.
+   Same size as stored: skip. Bigger: continue at the offset. Smaller (rotated/replaced): read completely again and
+   rebuild the events of that file.
+6. **Backward inference (most important rule for gaps).** Every quest with a known state implies that its
+   `taskRequirements` were met, recursively. Depending on the status list of the requirement (`app/quests.py: infer`):
+   - exactly `["complete"]` -> prerequisite **done (derived)**
+   - contains `"active"` (`["active"]`, `["active","complete"]`) -> prerequisite **at least accepted**, never "available"
+   - `["complete","failed"]` -> prerequisite **closed** (done or failed), not available
+   - `["failed"]` -> prerequisite **failed**
 
-## Persönliche Dateien
+   Derived states are weaker than real events and weaker than overrides. With contradicting inference the more
+   informative state wins (done > failed > closed > at least accepted).
+   **Limit:** inference only finds quests that have an accepted follow-up quest in the log. Old quests at the end of
+   a chain without a follow-up in the log stay invisible.
+7. **Order of the sources:** manual override (`profile.json`) > real log event > backward inference > computed.
+   **Exception:** every override carries the time `ts` of its mark. A log event with `dt > ts` is newer and replaces
+   the override (typical: "objectives done" by click in a raid, then the hand-in at the trader). The sync never
+   changes `profile.json`. Overrides without `ts` always count.
+8. **Unknown quest ids** (not in the API cache) are not shown in the quest lists but are mentioned in a note.
+   Brand-new quests can be missing in the data for a while.
 
-Alles Persönliche liegt in `user/` (wird beim ersten Start angelegt, gehört nicht in die weitergegebene ZIP):
-`config.json`, `profile.json` (Overrides), `log_cache.json` (geparste Events, ohne Account-Daten).
+## Which quests are "available" (rules of the planner)
 
-## Anonymisierte Beispiele
+A quest without any log event is only listed as **available, not accepted** if all of this holds: the other faction
+is not required, all prerequisites are met (log, derived or marked), no mutually exclusive quest is done, the PMC level
+fits, **and it has no extra requirements**. Quests with `otherRequirements` (story or trader progress such as
+`globalVariable` or `dialogue`) or `traderRequirements` (loyalty level) go to "probably not available yet", because the
+log cannot show those. In a first test most quests that were listed as available had such requirements.
 
-Account-ID (`aid`, `from`), `_id` von Mitgliedern, `eventId`, `requestId` und Item-/Stash-`_id`s werden vor dem Speichern
-von Fixtures durch `<…>` ersetzt. Quest-IDs, Händler-IDs und `_tpl` sind öffentliche Spieldaten und bleiben stehen.
+## Which map a quest belongs to
 
-Quest angenommen:
+Like in the game's quest list, a quest belongs to its **location** (`task.map` in the data). Quests without a location
+are "any location" and are shown in their own section on every map. Objectives are not used for this: a quest can have
+objectives on several maps and still sits under one location in the game. The user can additionally mark any quest as "any location".
+
+## Personal files
+
+Everything personal lives in `user/` (created on the first start, not part of the zip you hand on):
+`config.json`, `profile.json` (overrides and any-location marks), `log_cache.json` (parsed events, without account data).
+
+## Anonymised examples
+
+Account id (`aid`, `from`), `_id` of members, `eventId`, `requestId` and item/stash `_id`s are replaced by `<...>`
+before fixtures are saved. Quest ids, trader ids and `_tpl` are public game data and stay as they are.
+
+Quest accepted:
 
 ```
 2025-03-13 20:10:41.870|1.3.5.1.49322|Info|push-notifications|Got notification | ChatMessageReceived
@@ -135,7 +152,7 @@ Quest angenommen:
     "text": "quest started", "templateId": "5ac346a886f7744e1b083d67 description" } }
 ```
 
-Quest abgegeben:
+Quest handed in:
 
 ```
 2025-03-12 20:58:05.494|1.3.5.1.49322|Info|push-notifications|Got notification | ChatMessageReceived
@@ -146,5 +163,5 @@ Quest abgegeben:
       "upd": { "StackObjectsCount": 174075 }, "parentId": "<STASH_ID>", "slotId": "main" } ] } } }
 ```
 
-(Die Zeile `dt` im ersten Beispiel ist ein konstruierter Wert, im zweiten stammt `dt` aus dem echten Log. Beide Beispiele
-sind gekürzt.)
+(The `dt` in the first example is a constructed value, in the second it comes from the real log. Both examples are
+shortened.)

@@ -52,7 +52,7 @@ def load_catalog():
 
 
 def world(cfg, args, quiet=False):
-    """Log abgleichen, Katalog laden, Stände berechnen und Quests klassifizieren."""
+    """Sync the log, load the catalog, compute the states and classify the quests."""
     mode = args.mode or cfg["mode"]
     cache = sync_logs(cfg, args)
     catalog = load_catalog()
@@ -125,7 +125,7 @@ def cmd_map(cfg, args):
 
 def cmd_plan(cfg, args):
     catalog, _, states, info = world(cfg, args, quiet=True)
-    # Standardauswahl: nur sicher aktive Quests (Log oder Override), keine abgeleiteten und keine mit erfülltem Ziel.
+    # Default selection: only surely active quests (log or override), no derived ones and none with objectives done.
     tasks = [catalog.tasks[q] for q in args.quests] if args.quests else [
         t for t in catalog.tasks_on(args.group)
         if info[t["id"]]["category"] == "active" and info[t["id"]]["source"] in ("log", "override")
@@ -142,7 +142,7 @@ def cmd_plan(cfg, args):
     for task in tasks:
         print(f"\n{task['name']}")
         for section, title in headings:
-            for need in plan[task["id"]][section]:  # "Beim Händler": kein Raid nötig, nur zur Info
+            for need in plan[task["id"]][section]:  # "Hand in": no raid needed, for information only
                 count = f"{need['count']}× " if need["count"] > 1 else ""
                 fir = " (FiR)" if need["fir"] else ""
                 what = need["text"] if section == "notes" else needs.describe(catalog, need["alts"])

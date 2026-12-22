@@ -1,7 +1,7 @@
-"""config.json im user-Ordner und die Suche nach dem Tarkov-Logordner.
+"""config.json in the user folder and the search for the Tarkov log folder.
 
-Alles Persönliche (config.json, profile.json, log_cache.json) liegt in user/ und wird beim ersten Start
-angelegt. user/ gehört nicht in die ZIP, die man weitergibt.
+Everything personal (config.json, profile.json, log_cache.json) lives in user/ and is created on the first
+start. user/ does not belong into the zip you hand on.
 """
 import json
 import os
@@ -13,7 +13,7 @@ DATA_DIR = os.path.join(ROOT, "data")
 CONFIG_PATH = os.path.join(USER_DIR, "config.json")
 DEFAULTS = {"log_dir": None, "mode": "pve", "lang": "en", "pmc_level": None, "faction": None}
 
-# Relativ zu jedem Laufwerk. Bricht bei Installer-/Pfadänderungen zuerst.
+# Relative to every drive. Breaks first when the installer or paths change.
 _CANDIDATES = [
     r"Battlestate Games\Escape from Tarkov\Logs",
     r"Battlestate Games\EFT\Logs",

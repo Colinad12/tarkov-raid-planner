@@ -1,10 +1,10 @@
-"""Benötigte Items je Quest und Karte, aufgeteilt nach mitbringen / im Raid finden.
+"""Needed items per quest and map, split into bring / find in raid.
 
-Items in den Zielen sind Alternativen ("eines von ..."). Eine Zeile steht deshalb für eine Alternativen-Menge
-mit Anzahl, nicht für ein einzelnes Item. Zielbeschreibungen (Waffe, Munition, Ort) werden als Hinweis mitgeführt.
+Items in the objectives are alternatives ("one of ..."). A row therefore stands for a set of alternatives
+with a count, not for a single item. Objective descriptions (weapon, ammo, place) are carried along as a note.
 """
 
-# Wie die Ziel-Typen in "mitbringen" bzw. "im Raid finden" einsortiert werden.
+# How the objective types are sorted into "bring" and "find in raid".
 _BRING_TYPES = {"plantItem", "plantQuestItem"}
 _FIND_TYPES = {"findItem", "findQuestItem"}
 
@@ -13,20 +13,20 @@ SECTIONS = ("keys", "bring", "find", "handin", "notes")
 
 
 def needs_for_task(catalog, task, group, anywhere=False):
-    """Gibt {"keys", "bring", "find", "handin", "notes"} für eine Quest auf einer Karte zurück.
+    """Returns {"keys", "bring", "find", "handin", "notes"} for one quest on one map.
 
-    keys    Schlüssel für die Karte
-    bring   in den Raid mitnehmen (Marker, Items zum Platzieren)
-    find    im Raid finden
-    handin  besorgen und beim Händler abgeben, kein Raid nötig (giveItem/findItem ohne FiR)
-    notes   Waffen-/Ausrüstungsvorgaben aus den Zielen
-    "Finde X" und "Gib X ab" mit derselben Item-Menge sind ein einziges Bedürfnis und werden nur einmal gezählt.
+    keys    keys for the map
+    bring   take into the raid (markers, items to place)
+    find    find in raid
+    handin  obtain and hand in at the trader, no raid needed (giveItem/findItem without FiR)
+    notes   weapon/gear requirements from the objectives
+    "Find X" and "Hand in X" with the same item set are one single need and are counted once.
     """
     needs = {section: [] for section in SECTIONS}
     for needed in task.get("neededKeys", []):
         if catalog.group_of.get(needed.get("map")) == group:
             needs["keys"].append(_need("key", needed["keys"], 1, task))
-    # anywhere: Die Quest wurde als "Any location" markiert, dann zählen alle Ziele unabhängig von der Karte.
+    # anywhere: the quest was marked as "any location", so all objectives count regardless of the map.
     objectives = [o for o in task["objectives"] if anywhere or _on_group(catalog, o, group)]
     found_sets = {frozenset(o["items"]): None for o in task["objectives"] if o["type"] == "findItem" and o.get("items")}
     for objective in objectives:
@@ -41,7 +41,7 @@ def needs_for_task(catalog, task, group, anywhere=False):
             needs["bring"].append(_need("bring", [objective["markerItem"]], 1, task, objective))
         elif kind == "giveItem":
             if objective.get("items") and frozenset(objective["items"]) in found_sets:
-                continue  # wird schon durch das passende "Finde"-Ziel abgedeckt
+                continue  # already covered by the matching "Find" objective
             section = "find" if objective.get("foundInRaid") else "handin"
             needs[section].append(_need(section, objective.get("items"), count, task, objective,
                                         fir=bool(objective.get("foundInRaid"))))
@@ -52,7 +52,7 @@ def needs_for_task(catalog, task, group, anywhere=False):
             fir = bool(objective.get("foundInRaid")) or any(
                 o["type"] == "giveItem" and o.get("foundInRaid") and o.get("items")
                 and frozenset(o["items"]) == frozenset(alts) for o in task["objectives"])
-            # Quest-Items gibt es nur im Raid. Normale Items ohne FiR-Pflicht lassen sich auch kaufen.
+            # Quest items only exist in a raid. Normal items without a FiR requirement can also be bought.
             section = "find" if fir or kind == "findQuestItem" else "handin"
             needs[section].append(_need(section, alts, count, task, objective, fir=fir))
         elif kind == "shoot" and any(objective.get(k) for k in ("usingWeapon", "usingWeaponMods", "wearing", "notWearing")):
@@ -63,7 +63,7 @@ def needs_for_task(catalog, task, group, anywhere=False):
 
 
 def map_access(catalog, group):
-    """Schlüsselkarten, die man für den Zugang zur Karte selbst braucht (Lab, Labyrinth, Icebreaker)."""
+    """Keycards needed to get into the map itself (Lab, Labyrinth, Icebreaker)."""
     result = {section: [] for section in SECTIONS}
     for map_id, entry in catalog.maps.items():
         if catalog.group_of[map_id] == group and entry.get("accessKeys"):
@@ -73,7 +73,7 @@ def map_access(catalog, group):
 
 
 def _on_group(catalog, objective, group):
-    """Ein Ziel zählt für die Karte, wenn es sie nennt oder an keine Karte gebunden ist."""
+    """An objective counts for the map if it names it or is tied to no map."""
     groups = catalog.objective_groups(objective)
     return not groups or group in groups
 
@@ -85,14 +85,14 @@ def _need(kind, alternatives, count, task, objective=None, fir=False):
 
 
 def packing_list(catalog, plan):
-    """Fasst die Items mehrerer Quests zusammen. plan: {questId: needs}. Gleiche Alternativen-Menge = eine Zeile.
+    """Combines the items of several quests. plan: {questId: needs}. Same set of alternatives = one row.
 
-    Mitbringen und Schlüssel: Anzahl = Maximum (derselbe Marker dient mehreren Quests).
-    Im Raid finden: Anzahl = Summe (jede Quest braucht ihre eigenen Items).
+    Bring and keys: count = maximum (the same marker serves several quests).
+    Find in raid: count = sum (every quest needs its own items).
     """
     rows = {}
     for quest_id, needs in plan.items():
-        for section in ("keys", "bring", "find"):  # "handin" und "notes" gehören nicht auf die Packliste
+        for section in ("keys", "bring", "find"):  # "handin" and "notes" do not belong on the packing list
             for need in needs[section]:
                 if not need["alts"]:
                     continue
@@ -107,7 +107,7 @@ def packing_list(catalog, plan):
 
 
 def describe(catalog, alternatives, limit=3):
-    """Menschenlesbar: ein Name, "A / B / C" oder "eines von N Items"."""
+    """Human readable: one name, "A / B / C" or "one of N items"."""
     if not alternatives:
         return "(any item, see description)"
     names = [catalog.items.get(i, {}).get("name", i) for i in alternatives]

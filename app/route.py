@@ -1,7 +1,7 @@
-"""Einfache Reihenfolge der Stops: Nearest-Neighbour von Spawn bis Extract.
+"""Simple stop order: nearest neighbour from the spawn to the extract.
 
-Bewusst simpel (keine Optimierung): Die Reihenfolge muss nur plausibel und nachvollziehbar sein.
-Entfernungen werden in Spielkoordinaten (x/z) gemessen, die Höhe wird ignoriert.
+Deliberately simple (no optimisation): the order only has to be plausible and easy to follow.
+Distances are measured in game coordinates (x/z), the height is ignored.
 """
 import math
 
@@ -13,9 +13,9 @@ def distance(a, b):
 def order_stops(stops, start=None, end=None):
     """Sortiert Stops per Nearest-Neighbour.
 
-    stops: Liste von {"id", "points": [(x, z), ...]}. Ein Stop mit mehreren Punkten ist eine Auswahl (Alternativen),
-           besucht wird der Punkt, der gerade am nächsten liegt. Rückgabe: [(stop, besuchter_punkt), ...]
-    start: (x, z) des Spawns. Fehlt er, beginnt die Route beim Stop, der am weitesten vom Extract (end) entfernt ist.
+    stops: list of {"id", "points": [(x, z), ...]}. A stop with several points is a choice (alternatives),
+           the point that is closest right now is visited. Returns: [(stop, visited_point), ...]
+    start: (x, z) of the spawn. Without it the route begins at the stop farthest from the extract (end).
     """
     remaining = [s for s in stops if s["points"]]
     if not remaining:
@@ -38,16 +38,16 @@ def order_stops(stops, start=None, end=None):
 
 
 def total_length(ordered, start=None, end=None):
-    """Gesamtlänge der Route in Spielmetern, zur Anzeige."""
+    """Total length of the route in game metres, for display."""
     path = ([start] if start else []) + [point for _, point in ordered] + ([end] if end else [])
     return sum(distance(a, b) for a, b in zip(path, path[1:]))
 
 
 def spawn_areas(spawns, project):
-    """Fasst Spawn-Punkte zu Gegenden zusammen: 3x3-Raster über das Kartenbild.
+    """Groups spawn points into areas: a 3x3 grid over the map image.
 
-    spawns: [{"position": {"x", "z"}}]. project(x, z) -> (u, v). Die Zonennamen der Spawns sind GUIDs und taugen nicht
-    als Name, deshalb heißen die Gegenden nach ihrer Lage im Bild ("Oben links", "Mitte", ...).
+    spawns: [{"position": {"x", "z"}}]. project(x, z) -> (u, v). The zone names of the spawns are GUIDs and are useless
+    as names, so the areas are named after their position in the image ("Top left", "Center", ...).
     """
     names = [["Top left", "Top", "Top right"], ["Left", "Center", "Right"], ["Bottom left", "Bottom", "Bottom right"]]
     cells = {}

@@ -1,10 +1,10 @@
-"""Spielkoordinaten -> Position im Kartenbild (Anteile 0..1).
+"""Game coordinates -> position in the map image (fractions 0..1).
 
-BRICHT BEI PATCHES ZUERST: Die Abbildung ist aus dem Quellcode von tarkov.dev (MIT) übernommen
-(src/pages/map/index.jsx: getCRS, applyRotation, pos). Dort gilt:
-  Position (x, y, z) -> lat = z, lng = x -> Drehung um coordinateRotation -> Leaflet-Transformation
-  (x' = t0*lng + t1, y' = -t2*lat + t3). Das Bild liegt zwischen den beiden Ecken von svgBounds (sonst bounds).
-Bounds-Einträge sind [x, z]-Paare. Die Karten-Metadaten liegen in data/maps/maps.json (siehe mapassets.py).
+BREAKS ON PATCHES FIRST: the mapping is taken from the tarkov.dev source code (MIT)
+(src/pages/map/index.jsx: getCRS, applyRotation, pos). There:
+  position (x, y, z) -> lat = z, lng = x -> rotation by coordinateRotation -> Leaflet transformation
+  (x' = t0*lng + t1, y' = -t2*lat + t3). The image lies between the two corners of svgBounds (else bounds).
+Bounds entries are [x, z] pairs. The map metadata is in data/maps/maps.json (see mapassets.py).
 """
 import math
 
@@ -36,10 +36,10 @@ class MapGeo:
 
     @property
     def aspect(self):
-        """Breite durch Höhe des Kartenbereichs."""
+        """Width divided by height of the map area."""
         return (self._x1 - self._x0) / (self._y1 - self._y0)
 
     def project(self, x, z):
-        """Gibt (u, v) zurück: Anteil von links und von oben im Kartenbild."""
+        """Returns (u, v): fraction from the left and from the top of the map image."""
         px, py = self._pixel(x, z)
         return (px - self._x0) / (self._x1 - self._x0), (py - self._y0) / (self._y1 - self._y0)

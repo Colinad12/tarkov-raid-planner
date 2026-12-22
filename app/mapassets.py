@@ -1,9 +1,9 @@
-"""Lädt Kartenbilder (SVG) und Karten-Metadaten für die Anzeige. Danach läuft alles offline.
+"""Downloads map images (SVG) and map metadata for the display. After that everything runs offline.
 
-BRICHT BEI PATCHES ZUERST: Quelle und Format von maps.json bei tarkov.dev (siehe geo.py).
+BREAKS ON PATCHES FIRST: source and format of maps.json at tarkov.dev (see geo.py).
 Bilder: the-hideout/tarkov-dev-svg-maps, CC BY-NC-SA 4.0 (Namensnennung in data/maps/ATTRIBUTION.txt).
 Metadaten (Bounds, Transformation, Drehung): the-hideout/tarkov-dev, MIT-Lizenz.
-Es wird nur die Grundebene jeder Karte angezeigt, die übrigen Stockwerke werden ausgeblendet.
+Only the ground level of each map is shown, the other floors are hidden.
 """
 import json
 import os
@@ -14,19 +14,19 @@ MAPS_JSON_URL = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/s
 USER_AGENT = "tarkov-raid-planner (local personal tool)"
 SVG_NS = "http://www.w3.org/2000/svg"
 
-ATTRIBUTION = """Kartenbilder und Karten-Metadaten
+ATTRIBUTION = """Map images and map metadata
 ================================
 
-Die SVG-Karten in diesem Ordner stammen aus dem Projekt "Escape from Tarkov SVG Maps"
-(https://github.com/the-hideout/tarkov-dev-svg-maps) der tarkov.dev-Community, Autoren u. a. Shebuka.
-Lizenz: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
+The SVG maps in this folder come from the project "Escape from Tarkov SVG Maps"
+(https://github.com/the-hideout/tarkov-dev-svg-maps) of the tarkov.dev community, authors include Shebuka.
+License: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0),
 https://creativecommons.org/licenses/by-nc-sa/4.0/
 
-Das heisst: Nutzung und Weitergabe nur nicht-kommerziell, mit dieser Namensnennung, und Bearbeitungen unter
-derselben Lizenz. Die Dateien wurden bearbeitet: Stockwerke ausser der Grundebene sind per CSS ausgeblendet.
+This means: use and sharing only non-commercially, with this attribution, and adaptations under
+the same license. The files were modified: floors other than the ground level are hidden with CSS.
 
-Bounds, Transformation und Drehung in maps.json stammen aus https://github.com/the-hideout/tarkov-dev (MIT-Lizenz).
-Spieldaten: https://tarkov.dev. Escape from Tarkov ist eine Marke von Battlestate Games.
+Bounds, transform and rotation in maps.json come from https://github.com/the-hideout/tarkov-dev (MIT license).
+Game data: https://tarkov.dev. Escape from Tarkov is a trademark of Battlestate Games.
 """
 
 
@@ -37,7 +37,7 @@ def _get(url):
 
 
 def process_svg(text, base_layer):
-    """Blendet alle obersten Ebenen ausser der Grundebene aus. Gibt (svg_text, view_box) zurück."""
+    """Hides all top-level layers except the base layer. Returns (svg_text, view_box)."""
     ET.register_namespace("", SVG_NS)
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     root = ET.fromstring(text)
@@ -55,7 +55,7 @@ def process_svg(text, base_layer):
 
 
 def update(dest_dir, progress=print):
-    """Lädt maps.json und alle SVGs nach dest_dir. Gibt die Metadaten zurück."""
+    """Downloads maps.json and all SVGs into dest_dir. Returns the metadata."""
     os.makedirs(dest_dir, exist_ok=True)
     entries = json.loads(_get(MAPS_JSON_URL))
     result = {}
@@ -81,7 +81,7 @@ def update(dest_dir, progress=print):
 
 
 def load(dest_dir):
-    """Karten-Metadaten oder {} wenn noch nicht geladen."""
+    """Map metadata, or {} if not downloaded yet."""
     try:
         with open(os.path.join(dest_dir, "maps.json"), encoding="utf-8") as handle:
             return json.load(handle)

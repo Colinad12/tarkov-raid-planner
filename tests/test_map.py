@@ -25,7 +25,7 @@ class Geo(unittest.TestCase):
 
     def test_rotation_90_swaps_axes_and_aspect(self):
         mapgeo = geo.MapGeo(meta(rotation=90, bounds=((0, 0), (200, 100))))
-        self.assertAlmostEqual(mapgeo.aspect, 0.5)  # Breite und Höhe tauschen
+        self.assertAlmostEqual(mapgeo.aspect, 0.5)  # width and height swap
         for x, z in ((0, 0), (200, 100), (50, 20)):
             u, v = mapgeo.project(x, z)
             self.assertTrue(-1e-9 <= u <= 1 + 1e-9 and -1e-9 <= v <= 1 + 1e-9, (x, z, u, v))
@@ -33,7 +33,7 @@ class Geo(unittest.TestCase):
     def test_svg_bounds_define_the_image_box(self):
         mapgeo = geo.MapGeo(meta(bounds=((0, 0), (100, 100)), svg_bounds=[[0, 0], [50, 50]]))
         self.assertEqual(mapgeo.project(25, 25), (0.5, 0.5))
-        self.assertGreater(mapgeo.project(75, 25)[0], 1)  # außerhalb des Bildes
+        self.assertGreater(mapgeo.project(75, 25)[0], 1)  # outside the image
 
     def test_transform_scale_cancels_out(self):
         a = geo.MapGeo(meta(transform=(1, 0, 1, 0))).project(30, 60)
@@ -84,7 +84,7 @@ class MapAssets(unittest.TestCase):
         text, view_box = mapassets.process_svg(SVG, "Ground_Level")
         self.assertEqual(view_box, [0, 0, 200, 100])
         self.assertIn(".hidden-layer{display:none}", text)
-        self.assertEqual(text.count("hidden-layer\""), 1)  # nur Second_Floor
+        self.assertEqual(text.count("hidden-layer\""), 1)  # only Second_Floor
         self.assertIn('id="Second_Floor" class="hidden-layer"', text.replace("class=\"hidden-layer\" id=\"Second_Floor\"",
                                                                           'id="Second_Floor" class="hidden-layer"'))
 
@@ -93,7 +93,7 @@ class MapAssets(unittest.TestCase):
         self.assertIsNone(view_box)
 
     def test_load_without_files_is_empty(self):
-        self.assertEqual(mapassets.load(os.path.join(os.path.dirname(__file__), "gibt-es-nicht")), {})
+        self.assertEqual(mapassets.load(os.path.join(os.path.dirname(__file__), "does-not-exist")), {})
 
 
 def point(u=0.5, v=0.5):
@@ -107,21 +107,21 @@ class Exporter(unittest.TestCase):
                 "visit": {"u": 0.5, "v": 0.5}}
         data = {"title": "Customs", "generated": "22.12.2026 16:00", "image_bytes": b"<svg xmlns='http://www.w3.org/2000/svg'/>",
                 "aspect": 1.9, "route": {"stops": [stop], "length_m": 123, "unplaced": [
-                    {"id": "q:x", "quest": "q", "quest_name": "Zweite <i>Quest</i>", "text": "Töte 5 Scavs", "type": "shoot",
+                    {"id": "q:x", "quest": "q", "quest_name": "Second <i>quest</i>", "text": "Kill 5 scavs", "type": "shoot",
                      "optional": False, "color": 1}]},
                 "plan": {"access": [], "quests": [{"id": "q", "name": "Quest <b>fett</b>", "needs": {
                     "keys": [], "bring": [{"label": "Marker", "count": 2, "fir": False, "text": None, "optional": False, "alts": []}],
                     "find": [], "handin": [], "notes": []}, "objectives": []}],
                     "packing": [{"section": "bring", "count": 2, "fir": False, "label": "Marker", "alts": [], "quests": ["Quest"], "key": "k"}]},
-                "spawn": {"label": "Links", "u": 0.1, "v": 0.5},
-                "extract": {"label": "Tor", "u": 0.9, "v": 0.5, "conditions": ["Schalter nötig: x"], "required_by": ["Quest"],
+                "spawn": {"label": "Left", "u": 0.1, "v": 0.5},
+                "extract": {"label": "Gate", "u": 0.9, "v": 0.5, "conditions": ["Switch needed: x"], "required_by": ["Quest"],
                             "switch_points": [{"name": "x", "u": 0.8, "v": 0.4, "outside": False}]}}
         data.update(override)
         return data
 
     def test_is_self_contained_and_escaped(self):
         page = exporter.render(self.data())
-        self.assertNotIn("<script", page)  # weder eigenes noch fremdes Skript
+        self.assertNotIn("<script", page)  # neither an own nor a foreign script
         self.assertNotIn("<b>fett</b>", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
         self.assertIn("data:image/svg+xml;base64,", page)
@@ -130,16 +130,16 @@ class Exporter(unittest.TestCase):
 
     def test_contains_route_extract_and_packing(self):
         page = exporter.render(self.data())
-        for text in ("Raid plan · Customs", "Schalter nötig: x", "Packing list", "Marker", "123 m", "Required by: Quest", "Spawn: Links"):
+        for text in ("Raid plan · Customs", "Switch needed: x", "Packing list", "Marker", "123 m", "Required by: Quest", "Spawn: Left"):
             self.assertIn(text, page)
-        self.assertEqual(page.count("class='pin '"), 1)  # ein Haupt-Pin, der zweite Punkt ist eine Alternative
+        self.assertEqual(page.count("class='pin '"), 1)  # one main pin, the second point is an alternative
         self.assertIn("polyline", page)
 
     def test_goals_without_position_are_shown_escaped(self):
         page = exporter.render(self.data())
         self.assertIn("No fixed location (no marker)", page)
-        self.assertIn("Töte 5 Scavs", page)
-        self.assertIn("Zweite &lt;i&gt;Quest&lt;/i&gt;", page)
+        self.assertIn("Kill 5 scavs", page)
+        self.assertIn("Second &lt;i&gt;quest&lt;/i&gt;", page)
         self.assertNotIn("No fixed location", exporter.render(self.data(route={"stops": [], "length_m": 0, "unplaced": []})))
 
     def test_map_without_image_uses_grid_and_no_extract_is_fine(self):

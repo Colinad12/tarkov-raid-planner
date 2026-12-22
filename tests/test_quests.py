@@ -22,7 +22,7 @@ def obj(kind, maps=(), **extra):
 def catalog(tasks):
     maps = {m: {"id": m, "normalizedName": n, "name": n.title()} for m, n in
             ((CUSTOMS, "customs"), (GZ, "ground-zero"), (GZ21, "ground-zero-21"), (FACTORY, "factory"))}
-    items = {"i1": {"name": "Marker"}, "i2": {"name": "Schlüssel"}, "i3": {"name": "Akte"}}
+    items = {"i1": {"name": "Marker"}, "i2": {"name": "Key"}, "i3": {"name": "File"}}
     return quests.Catalog({"tasks": {t["id"]: t for t in tasks}, "maps": maps, "items": items, "traders": {}})
 
 
@@ -104,7 +104,7 @@ class Availability(unittest.TestCase):
         cat = catalog([task("a"), task("b", [("a", ["active"])])])
         states, info = run(cat, {}, {"a": {"state": "ready", "via": None}})
         self.assertEqual((info["a"]["category"], info["a"]["ready"]), ("active", True))
-        self.assertEqual(info["b"]["category"], "available")  # "active"-Anforderung ist mit "ready" erfüllt
+        self.assertEqual(info["b"]["category"], "available")  # an "active" requirement is met by "ready"
 
     def test_ready_still_implies_predecessors_done(self):
         cat = catalog([task("a"), task("b", [("a", ["complete"])])])
@@ -167,7 +167,7 @@ class Overrides(unittest.TestCase):
         cat = catalog([task("a"), task("b", [("a", ["complete"])]), task("c", [("b", ["complete"])])])
         data = {"overrides": {}}
         profile.set_override(data, "a", "active")
-        self.assertEqual(profile.mark_predecessors_done(data, cat, "c"), ["b"])  # a hat schon einen eigenen Override
+        self.assertEqual(profile.mark_predecessors_done(data, cat, "c"), ["b"])  # a already has an override of its own
         self.assertEqual(data["overrides"]["b"]["via"], "c")
         profile.clear_bulk(data, "c")
         self.assertEqual(set(data["overrides"]), {"a"})
@@ -213,7 +213,7 @@ class Needs(unittest.TestCase):
     def test_packing_list_merges_alternative_sets(self):
         plan = {q: needs.needs_for_task(self.cat, self.cat.tasks[q], "customs") for q in ("q1", "q2")}
         rows = {(r["section"], tuple(r["alts"])): r for r in needs.packing_list(self.cat, plan)}
-        self.assertEqual(rows[("find", ("i2", "i3"))]["count"], 4)  # Summe: jede Quest braucht eigene Items
+        self.assertEqual(rows[("find", ("i2", "i3"))]["count"], 4)  # sum: every quest needs its own items
         self.assertEqual(rows[("bring", ("i1",))]["count"], 2)      # Maximum: derselbe Marker dient beiden
         self.assertEqual(rows[("bring", ("i1",))]["quests"], ["q1", "q2"])
 
@@ -222,7 +222,7 @@ class Needs(unittest.TestCase):
             obj("findItem", [CUSTOMS], items=["i3"], count=2),
             obj("giveItem", [CUSTOMS], items=["i3"], count=2, foundInRaid=True)])])
         n = needs.needs_for_task(cat, cat.tasks["q"], "customs")
-        self.assertEqual([(x["count"], x["fir"]) for x in n["find"]], [(2, True)])  # FiR vom Abgabe-Ziel übernommen
+        self.assertEqual([(x["count"], x["fir"]) for x in n["find"]], [(2, True)])  # FiR taken over from the hand-in objective
         self.assertEqual(n["handin"], [])
 
     def test_give_without_find_partner_goes_to_find_or_handin(self):
@@ -231,7 +231,7 @@ class Needs(unittest.TestCase):
         n = needs.needs_for_task(cat, cat.tasks["q"], "customs")
         self.assertEqual([x["alts"] for x in n["find"]], [["i3"]])
         self.assertEqual([(x["alts"], x["count"]) for x in n["handin"]], [(["i1"], 3)])
-        self.assertEqual(n["bring"], [])  # Abgabe beim Händler ist nichts fürs Raid-Gepäck
+        self.assertEqual(n["bring"], [])  # a hand-in at the trader is nothing for the raid inventory
 
     def test_use_item_flares_are_brought(self):
         cat = catalog([task("q", objectives=[obj("useItem", [CUSTOMS], useAny=["i1", "i3"], count=1)])])
@@ -249,7 +249,7 @@ class Needs(unittest.TestCase):
                                              obj("findQuestItem", [CUSTOMS], questItem="i3")])])
         n = needs.needs_for_task(cat, cat.tasks["q"], "customs")
         self.assertEqual([x["alts"] for x in n["handin"]], [["i1"]])  # kaufbar
-        self.assertEqual([x["alts"] for x in n["find"]], [["i3"]])    # Quest-Items nur im Raid
+        self.assertEqual([x["alts"] for x in n["find"]], [["i3"]])    # quest items only exist in a raid
         self.assertEqual([r["section"] for r in needs.packing_list(cat, {"q": n})], ["find"])
 
     def test_packing_list_order_is_keys_bring_find(self):
@@ -302,35 +302,35 @@ class BuildCache(unittest.TestCase):
                                            {"id": "o3", "description": "o3", "type": "findQuestItem", "questItem": "q9", "optional": False,
                                             "possibleLocations": [{"map": "m1", "positions": [{"x": 1, "y": 1, "z": 1}]}]}]}},
                       "questItems": {"q9": {"id": "q9", "name": "q9 Name", "shortName": "q9 Short"}}},
-            "tasks_de": {"t1 name": "Aufgabe", "o1": "Besuche den Ort", "q9 Name": "Quest-Ding"},
+            "tasks_de": {"t1 name": "Translated task", "o1": "Visit the place", "q9 Name": "Translated quest item"},
             "tasks_en": {"t1 name": "Task", "o2": "Sell stuff", "o1": "Visit"},
             "maps": {"maps": {"m1": {"id": "m1", "name": "m1 Name", "normalizedName": "customs", "extracts": [
                 {"id": "e1", "name": "Gate", "faction": "pmc", "position": {"x": 0, "y": 0, "z": 0}, "switches": []}],
                 "spawns": [{"position": {"x": 1, "y": 1, "z": 1}, "sides": ["pmc"], "categories": ["player"]},
                            {"position": {"x": 2, "y": 2, "z": 2}, "sides": ["scav"], "categories": ["bot"]}], "switches": []}}},
-            "maps_de": {"m1 Name": "Zoll"}, "maps_en": {},
+            "maps_de": {"m1 Name": "Translated map"}, "maps_en": {},
             "items": {"items": {"x1": {"id": "x1", "name": "x1 Name", "shortName": "x1 Short"}}},
             "items_de": {}, "items_en": {"x1 Name": "Item"},
-            "traders": {"tr": {"id": "tr", "name": "tr Nickname"}}, "traders_de": {"tr Nickname": "Händler"}, "traders_en": {},
+            "traders": {"tr": {"id": "tr", "name": "tr Nickname"}}, "traders_de": {"tr Nickname": "Translated trader"}, "traders_en": {},
         }
 
     def test_build(self):
         cache = tarkovdata.build_cache(self.raw(), "pve", "de")
         task = cache["tasks"]["t1"]
-        self.assertEqual(task["name"], "Aufgabe")
+        self.assertEqual(task["name"], "Translated task")
         self.assertEqual(task["failOn"], [{"task": "t0", "status": ["complete"]}])
         o1, o2, o3 = task["objectives"]
-        self.assertEqual(o1["description"], "Besuche den Ort")
+        self.assertEqual(o1["description"], "Visit the place")
         self.assertEqual(o1["zones"], [{"map": "m1", "position": {"x": 1, "y": 2, "z": 3}}])  # Umriss entfernt
-        self.assertEqual(o2["description"], "Sell stuff")  # Rückfall auf Englisch
+        self.assertEqual(o2["description"], "Sell stuff")  # falls back to English
         self.assertIsNone(o2["items"])
         self.assertTrue(o2["itemsAny"])
         self.assertEqual(o3["spots"][0]["positions"][0]["x"], 1)
-        self.assertEqual(cache["maps"]["m1"]["name"], "Zoll")
+        self.assertEqual(cache["maps"]["m1"]["name"], "Translated map")
         self.assertEqual(len(cache["maps"]["m1"]["spawns"]), 1)
-        self.assertEqual(cache["traders"]["tr"]["name"], "Händler")
-        self.assertEqual(cache["items"]["q9"], {"name": "Quest-Ding", "short": "", "quest": True})
-        self.assertNotIn("x1", cache["items"])  # nicht referenziert -> nicht im Cache
+        self.assertEqual(cache["traders"]["tr"]["name"], "Translated trader")
+        self.assertEqual(cache["items"]["q9"], {"name": "Translated quest item", "short": "", "quest": True})
+        self.assertNotIn("x1", cache["items"])  # not referenced -> not in the cache
 
     def test_fetch_all_loads_translations_for_english_and_other_languages(self):
         asked = []
@@ -351,10 +351,10 @@ class BuildCache(unittest.TestCase):
         entry = raw["maps"]["maps"]["m1"]
         entry.update(minPlayerLevel=0, maxPlayerLevel=20,
                      switches=[{"id": "s1", "name": "switch_x", "position": {"x": 1, "y": 1, "z": 1}, "switchType": "Open", "door": "ignoriert"}])
-        raw["maps_de"]["switch_x"] = "Stromschalter"
+        raw["maps_de"]["switch_x"] = "Translated switch"
         cache = tarkovdata.build_cache(raw, "pve", "de")
         self.assertEqual((cache["maps"]["m1"]["minLevel"], cache["maps"]["m1"]["maxLevel"]), (0, 20))
-        self.assertEqual(cache["maps"]["m1"]["switches"], [{"id": "s1", "name": "Stromschalter",
+        self.assertEqual(cache["maps"]["m1"]["switches"], [{"id": "s1", "name": "Translated switch",
                                                             "position": {"x": 1, "y": 1, "z": 1}, "switchType": "Open"}])
 
     def test_access_keys_and_transfer_items_are_kept(self):
