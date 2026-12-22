@@ -54,7 +54,7 @@ def make_cache():
                                "switches": [{"id": "s1", "name": "switch_power_lever", "position": point(60, 60)}], "accessKeys": []},
                      "gz-low": variant("gz-low", "ground-zero", 0, 20), "gz-high": variant("gz-high", "ground-zero-21", 0, 100),
                      "gz-tut": variant("gz-tut", "ground-zero-tutorial", 0, 100)},
-            "tasks": tasks, "items": {"i1": {"name": "Marker"}}, "traders": {"tr": {"name": "Prapor"}}}
+            "tasks": tasks, "items": {"i1": {"name": "Marker"}}, "traders": {"tr": {"name": "Prapor"}, "btr": {"name": "BTR Driver"}}}  # "btr" is only used by the BTR test
 
 
 class Base(unittest.TestCase):
@@ -304,6 +304,28 @@ class ServiceTests(Base):
         near = route["stops"][0]
         self.assertEqual((near["text"], near["n"]), ("Place near", 1))  # without a spawn it starts far from the extract (gate at x=95)
         self.assertEqual((near["points"][0]["u"], near["points"][0]["v"]), (0.1, 0.5))
+
+    def test_btr_objectives_are_listed_with_a_marker_but_not_in_the_route(self):
+        catalog = self.planner.catalog()
+        zone = lambda oid, x, z, text: {**objective("visit"), "id": oid, "description": text,
+                                        "zones": [{"map": CUSTOMS, "position": {"x": x, "y": 0, "z": z}}]}
+        base = catalog.tasks["route1"]
+        # a BTR driver quest (the BTR drives around), and an objective of another trader that only mentions the BTR
+        catalog.tasks["btrq"] = {**base, "id": "btrq", "trader": "btr", "taskRequirements": [], "objectives": [
+            zone("depot", 50, 50, "Place depot"), {**objective("shoot"), "id": "kill", "description": "Eliminate Scavs"}]}
+        catalog.tasks["btrmention"] = {**base, "id": "btrmention", "taskRequirements": [],
+                                       "objectives": [zone("wheels", 30, 30, "Mark the spare BTR wheels")]}
+        for task_id in ("btrq", "btrmention"):
+            catalog._groups[task_id] = catalog.groups("route1")
+        route =self.planner.route_view("customs", ["route1", "btrq", "btrmention"])
+        self.assertEqual({s["quest"] for s in route["stops"]}, {"route1"})  # no BTR stop, no number, not in the line
+        btr = {g["text"]: g for g in route["unplaced"] if g["btr"]}
+        self.assertEqual(set(btr), {"Place depot", "Eliminate Scavs", "Mark the spare BTR wheels"})
+        self.assertEqual((btr["Place depot"]["points"][0]["u"], btr["Place depot"]["points"][0]["v"]), (0.5, 0.5))  # marker position
+        self.assertEqual(len(btr["Mark the spare BTR wheels"]["points"]), 1)  # also found by the word BTR
+        self.assertEqual(btr["Eliminate Scavs"]["points"], [])  # nothing to mark, still listed
+        self.assertTrue(all(not g["btr"] and g["points"] == [] for g in route["unplaced"] if g["quest"] == "route1"))
+        self.assertEqual(route["length_m"], self.planner.route_view("customs", ["route1"])["length_m"])  # length ignores BTR
 
     def test_route_with_spawn_and_extract(self):
         areas = {a["label"]: a for a in self.planner.route_view("customs", ["route1"])["spawn_areas"]}

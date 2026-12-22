@@ -4,6 +4,7 @@ user/
 # Portable Python (downloaded by start.bat when needed) and local exports
 python/
 export/
+.update/
 
 __pycache__/
 *.pyc

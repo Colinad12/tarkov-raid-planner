@@ -118,6 +118,10 @@ def make_handler(planner):
                 return self._send(200, planner.check_log_dir(body.get("path")))
             if path == "/api/update-data":
                 return self._send(200, planner.update_data())
+            if path == "/api/update-check":
+                return self._send(200, planner.check_updates())
+            if path == "/api/update-install":
+                return self._send(200, planner.install_update())
             if path == "/api/search":
                 return self._send(200, planner.search(str(body.get("q", ""))[:100]))
             if path == "/api/plan":
@@ -175,12 +179,39 @@ def create_server(planner, port):
     raise last_error
 
 
+def update_at_start(planner):
+    """Checks for a newer release and installs it. True when the planner was replaced and has to stop now
+    (a helper starts the new version). Any problem only prints a message, the planner starts normally."""
+    print("Checking for updates ...")
+    planner.check_updates(timeout=6)
+    info = planner.update_info
+    if planner.update_error:
+        print("Update check skipped: " + planner.update_error)
+    elif info and info["available"]:
+        print(f"New version {info['latest']} found (you have {info['current']}). Updating ...")
+        try:
+            planner.install_update_files()
+            return True
+        except service.SetupError as error:
+            print("Update failed: " + str(error))
+    return False
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Tarkov-Raid-Planer")
+    parser = argparse.ArgumentParser(description="Tarkov Raid Planner")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--no-update", action="store_true", help="do not check for updates at the start")
     args = parser.parse_args()
-    server = create_server(service.Planner(ROOT), args.port)
+    planner = service.Planner(ROOT)
+    if not args.no_update:
+        if planner.config()["auto_update"]:
+            if update_at_start(planner):
+                return
+        else:
+            threading.Thread(target=planner.check_updates, daemon=True).start()  # only shows a hint in the page
+    server = create_server(planner, args.port)
+    planner.request_exit = lambda: threading.Thread(target=server.shutdown, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"Raid Planner running at {url}  (Ctrl+C quits)")
     if not args.no_browser:

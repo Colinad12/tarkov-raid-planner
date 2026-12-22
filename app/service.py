@@ -3,11 +3,12 @@
 All paths hang off one root folder so that the planner runs from any unpacked folder without hard-coded paths.
 """
 import os
+import re
 import secrets
 import threading
 import time
 
-from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, net, profile, quests, route, tarkovdata
+from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, net, profile, quests, route, tarkovdata, updater
 
 TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Fence",
                 "Lightkeeper", "Ref", "BTR Driver"]
@@ -33,6 +34,9 @@ class Planner:
         self._catalog = None
         self._catalog_stamp = None
         self._detected = None  # (time, log folders found) of the last search
+        self.update_info = None  # result of the last update check (see updater.check)
+        self.update_error = None
+        self.request_exit = None  # set by server.py: stops the server after an update was installed
         self._level = None  # PMC level entered during this run, never written to disk
         self.session_id = secrets.token_hex(8)  # changes with every start, the browser uses it to forget old per-run state
 
@@ -81,6 +85,38 @@ class Planner:
             return "dev"
         return "dev" if not text or "$Format" in text else text
 
+    # --- Updates ----------------------------------------------------------------------------------------------
+
+    def check_updates(self, timeout=8):
+        """Asks GitHub whether a newer release exists. The result is kept in update_info / update_error."""
+        try:
+            info = updater.check(self.root, timeout)
+            error = None
+        except updater.UpdateError as caught:
+            info, error = None, str(caught)
+        self.update_info, self.update_error = info, error
+        return {"update": info, "update_error": error}
+
+    def install_update(self):
+        """Installs the update found by check_updates and asks the server to stop, so that it can start again."""
+        if not self.update_info or not self.update_info.get("available"):
+            raise SetupError("There is no update to install.")
+        try:
+            self.install_update_files()
+        except SetupError as caught:
+            self.update_error = str(caught)
+            raise
+        if self.request_exit:
+            self.request_exit()
+        return {"restarting": True}
+
+    def install_update_files(self):
+        """Used at the start, before the server runs: installs the update and starts the helper that restarts the planner."""
+        try:
+            updater.update_and_restart(self.root, self.update_info["url"], print)
+        except updater.UpdateError as caught:
+            raise SetupError(str(caught))
+
     def detected_log_dirs(self):
         """Log folders found on this PC, newest first. The search is cached for a minute (it is only needed for the setup)."""
         with self._lock:
@@ -97,7 +133,8 @@ class Planner:
             "version": self.version(),
             "session": self.session_id,
             "configured": cfg["pmc_level"] is not None and cfg["faction"] in ("USEC", "BEAR"),
-            "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction")},
+            "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction", "auto_update")},
+            "update": self.update_info, "update_error": self.update_error,
             "detected_log_dir": found[0]["path"] if found else None,
             "detected_log_dirs": [{"path": f["path"], "sessions": f["sessions"],
                                    "newest_text": time.strftime("%d.%m.%Y %H:%M", time.localtime(f["newest"])) if f["newest"] else None}
@@ -137,7 +174,8 @@ class Planner:
         with self._lock:
             self._level = level  # memory only, config.save leaves it out
             cfg = self.config()
-            cfg.update(faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir)
+            cfg.update(faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir,
+                       auto_update=bool(payload.get("auto_update", cfg["auto_update"])))
             config.save(cfg, self.config_path)
         return self.state()
 
@@ -300,29 +338,44 @@ class Planner:
         outside = not (0 <= u <= 1 and 0 <= v <= 1)
         return {"x": x, "z": z, "u": min(1, max(0, u)), "v": min(1, max(0, v)), "outside": outside}
 
+    @staticmethod
+    def _is_btr(catalog, task, objective):
+        """BTR driver quests and objectives that mention the BTR. The BTR drives around, so there is no exact place."""
+        return catalog.traders.get(task["trader"], {}).get("name") == "BTR Driver" \
+            or re.search(r"\bBTR\b", objective.get("description", "")) is not None
+
+    @staticmethod
+    def _objective_points(catalog, objective, group, mapgeo):
+        raw = [z["position"] for z in objective.get("zones", []) if catalog.group_of.get(z["map"]) == group]
+        for spot in objective.get("spots", []):
+            if catalog.group_of.get(spot["map"]) == group:
+                raw += spot["positions"]
+        seen, points = set(), []
+        for position in raw:  # the same position on map variants (e.g. Ground Zero / 21+) only once
+            key = (round(position["x"]), round(position["z"]))
+            if key not in seen:
+                seen.add(key)
+                points.append(Planner._point(mapgeo, position["x"], position["z"]))
+        return points
+
     def _stops(self, catalog, tasks, group, mapgeo):
-        """One stop per objective with a position on this map. Several points of one objective are alternatives."""
+        """One stop per objective with a position on this map. Several points of one objective are alternatives.
+        BTR objectives are no stops: they are listed without a fixed location, see _unplaced."""
         stops = []
         for index, task in enumerate(tasks):
             for objective in task["objectives"]:
-                raw = [z["position"] for z in objective.get("zones", []) if catalog.group_of.get(z["map"]) == group]
-                for spot in objective.get("spots", []):
-                    if catalog.group_of.get(spot["map"]) == group:
-                        raw += spot["positions"]
-                seen, points = set(), []
-                for position in raw:  # the same position on map variants (e.g. Ground Zero / 21+) only once
-                    key = (round(position["x"]), round(position["z"]))
-                    if key not in seen:
-                        seen.add(key)
-                        points.append(self._point(mapgeo, position["x"], position["z"]))
+                if self._is_btr(catalog, task, objective):
+                    continue
+                points = self._objective_points(catalog, objective, group, mapgeo)
                 if points:
                     stops.append({"id": f"{task['id']}:{objective['id']}", "quest": task["id"], "quest_name": task["name"],
                                   "text": objective["description"], "type": objective["type"],
                                   "optional": bool(objective.get("optional")), "color": index % 8, "points": points})
         return stops
 
-    def _unplaced(self, catalog, tasks, group, placed_ids, flagged=()):
-        """Raid objectives of this map without a position. They are listed, just without a marker."""
+    def _unplaced(self, catalog, tasks, group, placed_ids, flagged=(), mapgeo=None):
+        """Raid objectives of this map without a fixed position. They are listed, not part of the route line.
+        BTR objectives ("btr": True) carry the points where they are on the map, they are only shown as markers."""
         result = []
         for index, task in enumerate(tasks):
             found_sets = {frozenset(o["items"]) for o in task["objectives"] if o["type"] == "findItem" and o.get("items")}
@@ -335,8 +388,10 @@ class Planner:
                     continue
                 if kind == "giveItem" and objective.get("items") and frozenset(objective["items"]) in found_sets:
                     continue  # "Hand in X" is already covered by the matching "Find X"
+                btr = self._is_btr(catalog, task, objective)
                 result.append({"id": stop_id, "quest": task["id"], "quest_name": task["name"], "text": objective["description"],
-                               "type": kind, "optional": bool(objective.get("optional")), "color": index % 8})
+                               "type": kind, "optional": bool(objective.get("optional")), "color": index % 8, "btr": btr,
+                               "points": self._objective_points(catalog, objective, group, mapgeo) if btr and mapgeo else []})
         return result
 
     def _variants(self, catalog, group):
@@ -437,7 +492,7 @@ class Planner:
                         for n, (s, p) in enumerate(ordered, 1)]
         image = f"/maps/{meta['svg']}" if meta.get("svg") else None
         return {"geo": {"available": True, "image": image, "aspect": mapgeo.aspect}, "stops": result_stops,
-                "unplaced": self._unplaced(catalog, tasks, group, set(stops), self.anywhere_ids()), "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
+                "unplaced": self._unplaced(catalog, tasks, group, set(stops), self.anywhere_ids(), mapgeo), "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
                 "extract": extract["id"] if extract else None,
                 "length_m": round(route.total_length([(s, (p["x"], p["z"])) for s, p in ordered], start, end))}
 

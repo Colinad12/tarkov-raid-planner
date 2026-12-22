@@ -3,6 +3,20 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-22
+
+### Added
+- Auto update: at every start the planner checks the GitHub releases and installs a newer version by itself (settings and
+  game data are kept, the planner restarts). Can be switched off in Settings, then a banner offers the update. A
+  "Check for updates now" button is in Settings.
+- BTR quests: objectives of BTR driver quests (and objectives that mention the BTR) are no route stops any more. They are
+  listed as "No fixed location (not in the route)" and shown as dashed **B** markers on the map, without a route line.
+
+### Changed
+- `start.bat` checks for Python in more places (portable copy, `py` launcher, PATH, usual install folders) and keeps the
+  portable Python in `%LOCALAPPDATA%\TarkovRaidPlanner\python`, so a new planner version no longer needs a new download.
+- The search bar no longer overlaps the "selected" bar.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

@@ -20,21 +20,31 @@ Every version is listed there with what changed. See also `CHANGELOG.md`.
    If the browser does not open, type that address in yourself.
 3. Close the black window (or press Ctrl+C in it) to stop the planner.
 
-**No Python?** `start.bat` looks for a bundled Python (folder `python`), then for an installed Python 3.9 or newer.
-If it finds none it asks whether it may download a portable Python (about 11 MB) from python.org into the folder
-`python`. Nothing gets installed and no admin rights are needed.
+**No Python?** `start.bat` checks at every start where Python 3.9 or newer is: the portable copy in
+`%LOCALAPPDATA%\TarkovRaidPlanner\python`, a `python` folder next to the planner, the `py` launcher, `python` on the PATH
+and the usual install folders. If it finds none it asks whether it may download a portable Python (about 11 MB) from
+python.org. Nothing gets installed and no admin rights are needed. The portable copy lives outside the planner folder, so
+it is downloaded only once and every later version of the planner uses it.
+
+## Updates
+
+At every start the planner asks GitHub whether a newer release exists. If so it downloads it, replaces its program files
+(your settings in `user/`, your game data and a `python` folder are kept) and starts again by itself. You can switch this
+off in **Settings**; then a banner offers the update instead. The planner only downloads from this project's release page.
+A copy that was started from the repository (version shows `dev`) never updates. A version older than 1.4.0 cannot update
+itself, install the newest zip once by hand.
 
 ## First start
 
 A setup window asks for:
 
-- **PMC level.** Asked at every start, because it changes while you play. It is not saved.
 - **Tarkov log folder.** The planner finds it by itself: it asks Windows and Steam where the game is installed (including
   other Steam libraries and other drives) and recognises the log folder by its content (sub folders named `log_YYYY.MM.DD_...`).
   Works for the launcher and for the Steam version. Everything it finds is listed in the setup window, click one to use it.
   If nothing is found, paste the game folder or its `Logs` folder. In Steam: right-click Escape from Tarkov >
   Manage > Browse local files.
-- **PMC level**, **faction** (USEC or BEAR) and **game mode** (PvE or PvP).
+- **PMC level.** Asked at every start, because it changes while you play. It is not saved.
+- **Faction** (USEC or BEAR) and **game mode** (PvE or PvP).
 
 You can change all of it later under **Settings**.
 
@@ -67,6 +77,9 @@ show prerequisites (and mark them all as done), wiki link.
   **Objectives done** by hand if you like. A later hand-in in the log replaces your mark automatically.
 - **The log only goes back as far as the log folders you still have.** Quests you accepted or finished before that are
   invisible, so mark them once (Done / Active).
+- **BTR quests:** the BTR drives around, so objectives of BTR driver quests (and objectives that mention the BTR) are not
+  route stops. They are listed under "No fixed location (not in the route)" with a **B**, and a dashed **B** marker on the
+  map shows roughly where they are, without a route line to it.
 - **Story line:** the quests of the story characters (Taran, Voevoda, Mr. Kerman, Survivor, Radio station) are not part
   of the public quest data, so they cannot be shown. The *Story line* tab lists the trader quests that depend on story progress.
 - **Flare and money conditions of extracts** are mostly not in the data. The planner shows what the data has

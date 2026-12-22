@@ -67,6 +67,7 @@ async function init() {
   $("setup-cancel").addEventListener("click", () => $("setup").close());
   $("setup-form").addEventListener("submit", saveSetup);
   $("f-logdir").addEventListener("change", checkLogDir);
+  $("btn-update-check").addEventListener("click", checkUpdateNow);
   let searchTimer = null;
   $("quest-search").addEventListener("input", (e) => {
     clearTimeout(searchTimer);
@@ -90,17 +91,48 @@ async function refreshState() {
 function renderBanner() {
   const banner = $("banner");
   banner.replaceChildren();
-  const { has_data, data, config } = app.state;
+  const { has_data, data, config, update } = app.state;
+  const rows = [];
+  if (update && update.available) {
+    rows.push(h("div", { class: "banner-row" }, h("span", {}, `A new version is available: ${update.latest} (you have ${update.current}).`),
+      h("button", { class: "primary", onclick: installUpdate }, "Update now")));
+  }
   if (!has_data) {
-    banner.append(h("span", {}, "No game data yet. It is downloaded once from tarkov.dev (about 1 MB), after that everything runs offline."),
-      h("button", { class: "primary", onclick: updateData }, "Download now"));
-    banner.hidden = false;
+    rows.push(h("div", { class: "banner-row" }, h("span", {}, "No game data yet. It is downloaded once from tarkov.dev (about 1 MB), after that everything runs offline."),
+      h("button", { class: "primary", onclick: updateData }, "Download now")));
   } else if (data.mode !== config.mode) {
-    banner.append(h("span", {}, `The game data is for ${data.mode.toUpperCase()}, but you play ${config.mode.toUpperCase()}.`),
-      h("button", { class: "primary", onclick: updateData }, "Update data"));
-    banner.hidden = false;
-  } else {
-    banner.hidden = true;
+    rows.push(h("div", { class: "banner-row" }, h("span", {}, `The game data is for ${data.mode.toUpperCase()}, but you play ${config.mode.toUpperCase()}.`),
+      h("button", { class: "primary", onclick: updateData }, "Update data")));
+  }
+  banner.append(...rows);
+  banner.hidden = rows.length === 0;
+}
+
+async function installUpdate() {
+  if (!confirm("Install the update now?\n\nThe planner closes and starts again by itself in a few seconds. Your settings and marks are kept.")) return;
+  try {
+    await api("/api/update-install", {});
+    document.body.replaceChildren(h("p", { style: "padding:24px;font-size:18px" },
+      "Updating … the planner restarts in a few seconds and opens in a new browser tab. You can close this tab."));
+  } catch (error) {
+    alert("Update failed.\n\n" + error.message);
+  }
+}
+
+async function checkUpdateNow() {
+  const out = $("f-update-info");
+  out.textContent = "Checking …";
+  try {
+    const result = await api("/api/update-check", {});
+    app.state.update = result.update;
+    app.state.update_error = result.update_error;
+    out.textContent = result.update_error ? result.update_error
+      : result.update.dev ? "This is a development copy, there are no updates."
+      : result.update.available ? `New version ${result.update.latest} available, see the banner at the top.`
+      : `You have the newest version (${result.update.current}).`;
+    renderBanner();
+  } catch (error) {
+    out.textContent = error.message;
   }
 }
 
@@ -482,6 +514,10 @@ function routeParts(r, large) {
   for (const stop of r.stops) {
     stop.points.forEach((p, i) => pins.push(pin(p, i === 0 ? "" : "alt", i === 0 ? stop.n : "", stop.text, PALETTE[stop.color], stop.id)));
   }
+  // BTR objectives: a marker where they are, but no number and no part of the route line
+  for (const goal of r.unplaced.filter((g) => g.btr)) {
+    goal.points.forEach((p) => pins.push(pin(p, "btr", "B", "BTR: " + goal.text + " (" + goal.quest_name + ")", PALETTE[goal.color], goal.id)));
+  }
   if (extract) {
     pins.push(pin(extract, "extract", "E", "Extract: " + extract.label));
     extract.switch_points.forEach((p) => pins.push(pin(p, "switch", "", "Switch: " + p.name)));
@@ -542,7 +578,8 @@ function routeParts(r, large) {
   h("label", { class: "txt" }, stop.text + (stop.optional ? " (optional)" : ""), h("span", { class: "q" }, stop.quest_name)),
   tickBox(stop.id))));
   const unplaced = h("ul", { class: "stops" }, r.unplaced.map((goal) => h("li", { class: done.has(goal.id) ? "done" : "" },
-    h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`, title: "No location" }, "–"),
+    h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`,
+      title: goal.btr ? "BTR: it drives around, the marker on the map shows roughly where" : "No location" }, goal.btr ? "B" : "–"),
     h("label", { class: "txt" }, goal.text + (goal.optional ? " (optional)" : ""), h("span", { class: "q" }, goal.quest_name)),
     tickBox(goal.id))));
   const summary = `${r.stops.length} stops · about ${r.length_m} m` + (app.order ? " · manual order" : " · automatic (nearest neighbour)");
@@ -572,7 +609,7 @@ function renderRouteCard() {
         h("button", { class: "primary", onclick: startRoute }, "Start route ▶"))),
     p.controls, p.view, p.info, h("div", { class: "muted small" }, p.summary),
     r.stops.length ? p.list : h("p", { class: "muted small" }, "None of the selected goals has a position on this map."),
-    p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (no marker)") : null,
+    p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (not in the route)") : null,
     p.hasUnplaced ? p.unplaced : null));
   p.view.refit();
 }
@@ -641,7 +678,7 @@ function renderRouteMode() {
       p.controls, p.info,
       h("div", { class: "muted small" }, p.summary),
       r.stops.length ? p.list : h("p", { class: "muted small" }, "None of the selected goals has a position on this map."),
-      p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (no marker)") : null,
+      p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (not in the route)") : null,
       p.hasUnplaced ? p.unplaced : null,
       packPanel()));
   const top = document.querySelector(".topbar").offsetHeight;
@@ -738,6 +775,8 @@ function openSetup(firstRun) {
   $("f-logdir").value = cfg.log_dir || app.state.detected_log_dir || "";
   $("f-level").value = cfg.pmc_level ?? "";
   $("f-mode").value = cfg.mode || "pve";
+  $("f-autoupdate").checked = cfg.auto_update !== false;
+  $("f-update-info").textContent = "";
   for (const radio of document.querySelectorAll("input[name=faction]")) radio.checked = radio.value === cfg.faction;
   $("setup-error").textContent = "";
   $("setup-cancel").hidden = firstRun;
@@ -783,6 +822,7 @@ async function saveSetup(event) {
   try {
     app.state = await api("/api/setup", {
       log_dir: $("f-logdir").value.trim(), pmc_level: $("f-level").value, faction: faction && faction.value, mode: $("f-mode").value,
+      auto_update: $("f-autoupdate").checked,
     });
     $("setup").close();
     await refreshState();

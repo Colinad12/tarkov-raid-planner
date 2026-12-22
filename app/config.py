@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_DIR = os.path.join(ROOT, "user")
 DATA_DIR = os.path.join(ROOT, "data")
 CONFIG_PATH = os.path.join(USER_DIR, "config.json")
-DEFAULTS = {"log_dir": None, "mode": "pve", "lang": "en", "pmc_level": None, "faction": None}
+DEFAULTS = {"log_dir": None, "mode": "pve", "lang": "en", "pmc_level": None, "faction": None, "auto_update": True}
 
 LOG_SESSION = re.compile(r"^log_\d{4}\.\d\d\.\d\d_")
 MAX_DEPTH = 4  # how deep below a candidate folder the search looks
