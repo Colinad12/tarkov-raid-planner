@@ -1,0 +1,163 @@
+"""Quest-Graph: Karten-Zuordnung, Rückwärts-Inferenz und Verfügbarkeit.
+
+Der abgeleitete Stand ist ein Vorschlag. Rangfolge der Quellen: Override > Log-Event > Inferenz > berechnet.
+"""
+from . import mapgroups
+
+# Zustände. "started_min" = mindestens angenommen, "closed" = abgegeben oder fehlgeschlagen (unklar welches).
+KNOWN = {"active", "done", "failed"}
+# Bei widersprüchlicher Inferenz gewinnt der aussagekräftigere Zustand.
+_STRENGTH = {"done": 4, "failed": 3, "closed": 2, "started_min": 1}
+
+
+class Catalog:
+    def __init__(self, cache):
+        self.tasks = cache["tasks"]
+        self.maps = cache["maps"]
+        self.items = cache["items"]
+        self.traders = cache["traders"]
+        self.group_of = {mid: mapgroups.group_key(m["normalizedName"]) for mid, m in self.maps.items()}
+        self.group_names = {}
+        for mid, m in self.maps.items():
+            key = self.group_of[mid]
+            if key not in self.group_names or m["normalizedName"] == key:
+                self.group_names[key] = m["name"]
+        self._groups = {tid: self._task_groups(t) for tid, t in self.tasks.items()}
+
+    def objective_groups(self, objective):
+        ids = list(objective.get("maps", []))
+        ids += [z["map"] for z in objective.get("zones", [])]
+        ids += [s["map"] for s in objective.get("spots", [])]
+        return {self.group_of[m] for m in ids if m in self.group_of}
+
+    def _task_groups(self, task):
+        groups = set()
+        for objective in task["objectives"]:
+            found = self.objective_groups(objective)
+            if len(found) < mapgroups.ANYWHERE_MIN_GROUPS:
+                groups |= found
+        for needed in task.get("neededKeys", []):
+            if needed.get("map") in self.group_of:
+                groups.add(self.group_of[needed["map"]])
+        if task.get("map") in self.group_of:
+            groups.add(self.group_of[task["map"]])
+        return groups
+
+    def groups(self, task_id):
+        return self._groups[task_id]
+
+    def map_choices(self):
+        """Gruppen für die Kartenauswahl: (Schlüssel, Name), ohne versteckte und ohne Karten ohne Quests."""
+        return sorted((key, name) for key, name in self.group_names.items()
+                      if key not in mapgroups.HIDDEN and self.tasks_on(key))
+
+    def tasks_on(self, group):
+        return [t for tid, t in self.tasks.items() if group in self._groups[tid]]
+
+    def tasks_anywhere(self):
+        return [t for tid, t in self.tasks.items() if not self._groups[tid]]
+
+    def predecessors(self, task_id):
+        """Alle Vorgänger rekursiv (ohne die Quest selbst)."""
+        seen, stack = set(), [task_id]
+        while stack:
+            for req in self.tasks.get(stack.pop(), {}).get("taskRequirements", []):
+                if req["task"] not in seen and req["task"] in self.tasks:
+                    seen.add(req["task"])
+                    stack.append(req["task"])
+        return seen
+
+
+def known_states(log_status, overrides):
+    """Bekannte Stände: Log (started/done/failed) und manuelle Overrides. -> {id: (zustand, quelle)}
+
+    Ein Override gewinnt gegen alle Log-Events bis zu seinem Zeitpunkt. Ein neueres Log-Event (z. B. die Abgabe
+    nach "Ziel erfüllt") löst ihn ab, ohne dass profile.json angefasst wird. Overrides ohne "ts" gelten immer.
+    """
+    states = {}
+    for quest, info in log_status.items():
+        states[quest] = ({"started": "active"}.get(info["status"], info["status"]), "log")
+    for quest, override in overrides.items():
+        newer_log = quest in log_status and override.get("ts") is not None and log_status[quest]["dt"] > override["ts"]
+        if not newer_log:
+            states[quest] = (override["state"], "override")
+    return states
+
+
+def infer(catalog, states):
+    """Rückwärts-Inferenz über taskRequirements. Ändert nur Quests ohne bekannten Stand.
+
+    - ['complete']                 -> Vorgänger erledigt
+    - enthält 'active'             -> Vorgänger mindestens angenommen
+    - ['failed']                   -> Vorgänger fehlgeschlagen
+    - ['complete','failed']        -> Vorgänger abgeschlossen (erledigt oder fehlgeschlagen)
+    Jede Quest, die einen Stand hat, setzt voraus, dass ihre Anforderungen erfüllt waren. Das gilt rekursiv.
+    """
+    result = dict(states)
+    stack = [tid for tid in states if tid in catalog.tasks]
+    while stack:
+        for req in catalog.tasks[stack.pop()].get("taskRequirements", []):
+            pred, wanted = req["task"], set(req["status"])
+            if pred not in catalog.tasks or (pred in result and result[pred][1] != "inferred"):
+                continue
+            if wanted == {"complete"}:
+                new = "done"
+            elif "active" in wanted:
+                new = "started_min"
+            elif wanted == {"failed"}:
+                new = "failed"
+            else:
+                new = "closed"
+            old = result.get(pred, (None,))[0]
+            if old is None or _STRENGTH[new] > _STRENGTH[old]:
+                result[pred] = (new, "inferred")
+                stack.append(pred)
+    return result
+
+
+def _satisfies(state, wanted):
+    return (("complete" in wanted and state in ("done", "closed"))
+            or ("active" in wanted and state in ("active", "started_min", "ready"))
+            or ("failed" in wanted and state in ("failed", "closed")))
+
+
+def classify(catalog, states, level=None, faction=None):
+    """Ordnet jede Quest einer Kategorie zu.
+
+    active / done / failed          bekannt oder abgeleitet ("source" sagt woher), active ggf. mit "ready"
+    available                       Vorgänger erfüllt, Level passt, Fraktion passt, nicht blockiert
+    locked                          Vorgänger fehlen
+    level                           Vorgänger erfüllt, aber PMC-Level zu niedrig
+    blocked                         eine ausschließende Quest ist bereits erledigt
+    other_faction                   gehört der anderen Fraktion
+    Händlerstufen (traderRequirements) werden ignoriert und nur als Hinweis geführt.
+    """
+    out = {}
+    for tid, task in catalog.tasks.items():
+        state, source = states.get(tid, (None, None))
+        if state in ("active", "started_min", "ready"):
+            # "ready" = alle Ziele erfüllt, nur noch abzugeben: zählt als aktiv, braucht aber keinen Raid mehr.
+            out[tid] = {"category": "active", "source": source, "ready": state == "ready"}
+        elif state in ("done",):
+            out[tid] = {"category": "done", "source": source}
+        elif state in ("failed", "closed"):
+            out[tid] = {"category": "failed" if state == "failed" else "done", "source": source}
+        else:
+            out[tid] = {"category": _availability(task, states, level, faction), "source": "computed"}
+        out[tid]["trader_hint"] = bool(task.get("traderRequirements"))
+    return out
+
+
+def _availability(task, states, level, faction):
+    task_faction = task.get("factionName")
+    if faction and task_faction not in (None, "Any", faction):
+        return "other_faction"
+    for req in task.get("taskRequirements", []):
+        if not _satisfies(states.get(req["task"], (None,))[0], set(req["status"])):
+            return "locked"
+    for fail in task.get("failOn", []):
+        if _satisfies(states.get(fail["task"], (None,))[0], set(fail["status"])):
+            return "blocked"
+    if level is not None and task.get("minPlayerLevel", 0) > level:
+        return "level"
+    return "available"
