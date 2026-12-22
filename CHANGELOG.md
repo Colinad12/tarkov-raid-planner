@@ -3,6 +3,12 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+- After an update the planner now really starts again by itself (the restart helper was started with a command line that
+  `cmd` did not understand).
+
 ## [1.4.0] - 2026-12-22
 
 ### Added

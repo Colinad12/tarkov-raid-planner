@@ -138,6 +138,26 @@ class Install(unittest.TestCase):
                          ("old server", "old service", "gone in the new version"))
 
 
+class Relaunch(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "the restart helper is a Windows command line")
+    def test_helper_command_is_one_string_that_copies_start_bat_and_starts_the_planner(self):
+        # Regression: a list of arguments was quoted with backslashes, cmd did not understand it and nothing ran.
+        with mock.patch("subprocess.Popen") as popen:
+            self.assertTrue(updater.relaunch("C:\\Some Folder\\planner", "C:\\Some Folder\\planner\\.update\\start.bat"))
+        command = popen.call_args[0][0]
+        self.assertIsInstance(command, str)
+        self.assertTrue(command.startswith('cmd.exe /d /s /c "') and command.endswith('"'))
+        for part in ('copy /y "C:\\Some Folder\\planner\\.update\\start.bat" "C:\\Some Folder\\planner\\start.bat"',
+                     'start "" /d "C:\\Some Folder\\planner" "C:\\Some Folder\\planner\\start.bat"'):
+            self.assertIn(part, command)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_unchanged_start_bat_is_not_copied(self):
+        with mock.patch("subprocess.Popen") as popen:
+            updater.relaunch("C:\\planner", None)
+        self.assertNotIn("copy /y", popen.call_args[0][0])
+
+
 class Check(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

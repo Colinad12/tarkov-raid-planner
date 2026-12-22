@@ -186,7 +186,8 @@ def relaunch(root, staged_start_bat):
         parts.append(f'copy /y "{staged_start_bat}" "{os.path.join(root, "start.bat")}" >nul')
     parts.append(f'rmdir /s /q "{os.path.join(root, ".update")}"')
     parts.append(f'start "" /d "{root}" "{os.path.join(root, "start.bat")}"')
-    subprocess.Popen(["cmd.exe", "/c", " & ".join(parts)], close_fds=True,
+    # One string on purpose: a list would be quoted with backslashes, which cmd does not understand. /s strips the outer quotes.
+    subprocess.Popen('cmd.exe /d /s /c "' + " & ".join(parts) + '"', close_fds=True,
                      creationflags=0x00000008 | 0x00000200)  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     return True
 
