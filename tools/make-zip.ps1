@@ -23,8 +23,9 @@ try {
         throw "There are uncommitted changes. Commit them first, so the zip contains exactly the latest version."
     }
     $short = & $git rev-parse --short HEAD
+    $version = & $git describe --tags --always   # v1.0.0 on a tag, v1.0.0-3-gabc1234 after it, the hash without any tag
     New-Item -ItemType Directory -Force $OutDir | Out-Null
-    $out = Join-Path $OutDir ("{0}-{1}-{2}.zip" -f $name, (Get-Date -Format "yyyyMMdd"), $short)
+    $out = Join-Path $OutDir ("{0}-{1}.zip" -f $name, $version)
     if (Test-Path $out) { Remove-Item $out -Force }
     & $git archive --format=zip --prefix="$name/" -o $out HEAD
     if ($LASTEXITCODE -ne 0) { throw "git archive failed." }
@@ -47,7 +48,7 @@ try {
             $removed += $old.Name
         }
     }
-    Write-Host ("Created {0} ({1:N1} MB, commit {2}, {3} files)" -f $out, ((Get-Item $out).Length / 1MB), $short, $entries.Count)
+    Write-Host ("Created {0} ({1:N1} MB, {2}, commit {3}, {4} files)" -f $out, ((Get-Item $out).Length / 1MB), $version, $short, $entries.Count)
     if ($removed) { Write-Host ("Deleted older release(s): " + ($removed -join ", ")) }
     Write-Host "Send this file: $out"
 } finally {

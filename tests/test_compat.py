@@ -1,5 +1,6 @@
 import ast
 import os
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,8 +29,10 @@ class OldestSupportedPython(unittest.TestCase):
 
     def test_only_the_standard_library_is_imported(self):
         # No pip install on the friend's PC: every import must be standard library or the planner's own package.
+        if not hasattr(sys, "stdlib_module_names"):
+            self.skipTest("sys.stdlib_module_names needs Python 3.10 or newer (the check runs on newer Pythons)")
         own = {"app", "server", "cli"}
-        stdlib = set(__import__("sys").stdlib_module_names)
+        stdlib = set(sys.stdlib_module_names)
         for folder in (os.path.join(ROOT, "app"), ROOT):
             for name in os.listdir(folder):
                 if not name.endswith(".py"):

@@ -8,6 +8,11 @@ It runs entirely on your PC. No account, no installer, no admin rights.
 
 > Unofficial fan tool, not affiliated with Battlestate Games. For personal, **non-commercial** use (see Credits).
 
+## Download
+
+Get the newest `tarkov-raid-planner-vX.Y.Z.zip` from the **Releases** page of this repository (right side of the repository page).
+Every version is listed there with what changed. See also `CHANGELOG.md`.
+
 ## Start
 
 1. Unzip the folder anywhere (any path works, also with spaces).
@@ -94,6 +99,14 @@ show prerequisites (and mark them all as done), wiki link.
 | `export/` | exported HTML plans |
 | `VERSION` | which version this copy is (shown next to the title) |
 | `cli.py` | optional command line for diagnostics |
+
+## Development
+
+- Run the tests: `python -m unittest discover -s tests` (standard library only, Python 3.9 or newer).
+- Every push runs the tests on Windows with Python 3.9 to 3.13 (GitHub Actions).
+- Release: add an entry for the new version to `CHANGELOG.md`, commit, then `git tag -a vX.Y.Z -m "..."` and push the tag.
+  GitHub runs the tests, builds the zip from that tag and publishes it as a release.
+- Build the same zip locally: `powershell -File tools\make-zip.ps1` (written to `..\releases`, only the newest one is kept).
 
 ## Credits and licenses
 

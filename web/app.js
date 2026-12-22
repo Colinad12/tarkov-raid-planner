@@ -69,7 +69,7 @@ async function init() {
 async function refreshState() {
   app.state = await api("/api/state");
   const cfg = app.state.config;
-  $("version").textContent = app.state.version === "dev" ? "dev" : "v" + app.state.version;
+  $("version").textContent = app.state.version; // e.g. "v1.0.0 2026-12-22", or "dev" when run from the repository
   $("player").textContent = app.state.configured ? `${cfg.faction} · Level ${cfg.pmc_level} · ${cfg.mode.toUpperCase()}` : "";
   renderBanner();
 }
