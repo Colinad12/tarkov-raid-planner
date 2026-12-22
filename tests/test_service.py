@@ -236,6 +236,22 @@ class ServiceTests(Base):
         self.assertEqual(row["gate"], "story or trader progress")
         self.assertIsNone(next(q for q in view["available"] if q["id"] == "route1")["gate"])
 
+    def test_search_finds_quests_in_every_state_by_name_or_trader(self):
+        self.planner.set_override("route1", "done")
+        view = self.planner.map_view("customs")
+        self.assertNotIn("route1", self.ids(view["active"] + view["available"]))  # hidden in the normal list ...
+        found = self.planner.search("quest route1")
+        self.assertEqual([q["id"] for q in found["results"]], ["route1"])  # ... but the search finds it
+        self.assertEqual((found["results"][0]["category"], found["results"][0]["map"]), ("done", "Customs"))
+        self.assertGreater(self.planner.search("PRAPOR")["total"], 1)  # trader name, any case
+        self.assertEqual(self.planner.search("quest nonsense-xyz")["results"], [])
+
+    def test_search_edge_cases(self):
+        self.assertEqual(self.planner.search("")["results"], [])
+        self.assertEqual(self.planner.search("   ")["total"], 0)
+        everything = self.planner.search("quest", limit=2)
+        self.assertEqual((len(everything["results"]), everything["total"] > 2), (2, True))
+
     def test_any_location_flag_moves_quest_to_the_free_list(self):
         before = self.planner.map_view("customs")
         self.assertIn("route1", self.ids(before["available"]))
@@ -438,6 +454,12 @@ class ServerTests(Base):
         self.assertTrue(json.loads(data)["filename"].endswith(".html"))
         self.assertEqual(self.request("POST", "/api/route", {"map": "gibtsnicht", "quests": []}, headers)[0], 404)
         self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # without the header
+
+    def test_search_endpoint(self):
+        status, data = self.request("POST", "/api/search", {"q": "quest route1"}, {"X-Planner": "1"})
+        self.assertEqual((status, json.loads(data)["results"][0]["id"]), (200, "route1"))
+        status, _ = self.request("POST", "/api/search", {"q": "x"}, {})
+        self.assertEqual(status, 403)  # needs the header like every POST
 
     def test_update_failure_reaches_the_browser_as_a_readable_message(self):
         headers = {"X-Planner": "1"}

@@ -3,6 +3,16 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-22
+
+### Added
+- A search bar above the quest list. It searches the quests of every map and every state (also done, failed or locked
+  ones) by quest name or trader, shows the state and the map, and the usual actions and selection work on the results.
+
+### Fixed
+- Folding sections (Any location, the ⋯ menu of a quest, item alternatives, objectives, packing list) no longer snap
+  shut when you tick a quest.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

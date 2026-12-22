@@ -17,6 +17,14 @@ function h(tag, attrs, ...children) {
 }
 const $ = (id) => document.getElementById(id);
 
+// Lists are redrawn after every click (e.g. ticking a quest). Which folding sections are open is remembered by a key,
+// so they do not snap shut.
+const openKeys = new Set();
+function folding(key, summary, ...content) {
+  return h("details", { open: openKeys.has(key), ontoggle: (e) => { e.target.open ? openKeys.add(key) : openKeys.delete(key); } },
+    summary, ...content);
+}
+
 async function api(path, body) {
   const options = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Planner": "1" }, body: JSON.stringify(body),
@@ -43,7 +51,7 @@ const HIDDEN_LABELS = {
 };
 
 const app = {
-  state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false,
+  search: "", state: null, maps: [], mapKey: null, view: null, selected: new Set(), plan: null, openPreds: new Set(), busy: false,
   route: null, order: null, spawn: null, extract: null, zoom: { z: 1, x: 0, y: 0 },
   mode: "plan", // "plan" = planning, "route" = route mode with the large map
   onTick: null, // called for every tick in route mode (progress bar)
@@ -59,6 +67,11 @@ async function init() {
   $("setup-cancel").addEventListener("click", () => $("setup").close());
   $("setup-form").addEventListener("submit", saveSetup);
   $("f-logdir").addEventListener("change", checkLogDir);
+  let searchTimer = null;
+  $("quest-search").addEventListener("input", (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { app.search = e.target.value.trim(); if (app.view) renderQuests(); }, 200);
+  });
   await refreshState();
   if (!app.state.configured) openSetup(true);
   await loadMaps();
@@ -140,7 +153,28 @@ async function refreshRight() {
 
 // --- Quest list ---------------------------------------------------------------------------------------------
 
+const STATE_LABELS = {
+  active: "active", available: "available", done: "done", failed: "failed", locked: "prerequisites missing", level: "level too low",
+  blocked: "blocked", other_faction: "other faction", gated: "story / trader progress",
+};
+
+// Search over all quests of every map and state. The usual actions work on the results as well.
+async function renderSearch() {
+  const text = app.search;
+  const answer = await api("/api/search", { q: text });
+  if (text !== app.search) return; // typed on meanwhile
+  const nodes = [h("div", { class: "selbar" }, h("span", { class: app.selected.size ? "" : "muted" },
+    app.selected.size ? `${app.selected.size} selected` : "Nothing selected"))];
+  nodes.push(h("p", { class: "muted small" }, answer.total
+    ? `${answer.total} quest(s) found` + (answer.total > answer.results.length ? `, the first ${answer.results.length} are shown` : "")
+      + ". Only objectives on the chosen map are used for items and route."
+    : "No quest found."));
+  nodes.push(...answer.results.map((q) => questCard({ ...q, extra: q.map, state: STATE_LABELS[q.category] || q.category })));
+  $("quests").replaceChildren(...nodes);
+}
+
 function renderQuests() {
+  if (app.search) { renderSearch(); return; }
   const view = app.view;
   $("quests-title").textContent = "Quests · " + view.map.name;
   const root = $("quests");
@@ -180,11 +214,13 @@ function renderQuests() {
   // Like in the game's quest list: a quest sits under its location, quests without one are "any location"
   const anywhereRows = [...view.anywhere_active, ...view.anywhere_available];
   if (anywhereRows.length) {
-    nodes.push(h("details", { class: "group" }, h("summary", {}, `Any location (${anywhereRows.length})`),
+    const group = folding("any-location", h("summary", {}, `Any location (${anywhereRows.length})`),
       h("p", { class: "muted small" }, "Quests that the game does not tie to one map. Their objectives that fit this map are used for items and route. "
         + "You can also mark any other quest as \"any location\" in its ⋯ menu."),
       h("div", { class: "group-actions" }, ...selectButtons(anywhereRows, "Select all", "Deselect all")),
-      ...questList(anywhereRows, "")));
+      ...questList(anywhereRows, ""));
+    group.classList.add("group");
+    nodes.push(group);
   }
   const hidden = Object.entries(view.hidden).filter(([, n]) => n > 0);
   if (hidden.length) nodes.push(h("p", { class: "hidden-note" }, "Hidden: " + hidden.map(([k, n]) => `${n}× ${HIDDEN_LABELS[k] || k}`).join(", ")));
@@ -241,6 +277,7 @@ function quickAction(label, path, body, title) {
 
 function questCard(q) {
   const badges = [];
+  if (q.state) badges.push(h("span", { class: "badge" + (q.category === "done" ? " ready" : "") }, q.state));
   if (q.ready) badges.push(h("span", { class: "badge ready" }, "Objectives done"));
   if (q.source === "override") badges.push(h("span", { class: "badge manual" }, "manual"));
   if (q.source === "inferred") badges.push(h("span", { class: "badge guess", title: "Derived from a follow-up quest" }, "probably accepted"));
@@ -251,7 +288,7 @@ function questCard(q) {
   const checkbox = h("input", { type: "checkbox", "aria-label": q.name, checked: app.selected.has(q.id),
     onchange: (e) => { e.target.checked ? app.selected.add(q.id) : app.selected.delete(q.id); selectionChanged(); } });
   const setState = (label, state, title) => quickAction(label, "/api/override", { quest: q.id, state }, title);
-  const actions = h("div", { class: "quest-actions", hidden: true },
+  const actions = h("div", { class: "quest-actions", hidden: !openKeys.has("actions:" + q.id) },
     setState("Done", "done"), setState("Active", "active"), setState("Objectives done", "ready", "All objectives finished, only the hand-in is left"),
     q.override ? setState("Reset (log decides)", "clear") : null,
     q.any_location === "manual" ? quickAction("Remove any-location mark", "/api/anywhere", { quest: q.id, value: false }) : null,
@@ -265,11 +302,14 @@ function questCard(q) {
   return h("div", { class: "quest" },
     h("div", { class: "quest-row" }, checkbox,
       h("span", { class: "quest-name" }, h("span", { class: "title" }, q.name),
-        h("span", { class: "meta" }, q.level > 0 ? `${q.trader} · Lvl ${q.level}` : q.trader)),
+        h("span", { class: "meta" }, (q.level > 0 ? `${q.trader} · Lvl ${q.level}` : q.trader) + (q.extra ? ` · ${q.extra}` : ""))),
       badges,
       // In the "available" list the most common action gets its own button: "I already finished this"
       q.category === "available" ? quickAction("Done", "/api/override", { quest: q.id, state: "done" }, "I already finished this quest") : null,
-      h("button", { class: "small ghost", "aria-label": "Actions", onclick: () => { actions.hidden = !actions.hidden; } }, "⋯")),
+      h("button", { class: "small ghost", "aria-label": "Actions", onclick: () => {
+        actions.hidden = !actions.hidden;
+        actions.hidden ? openKeys.delete("actions:" + q.id) : openKeys.add("actions:" + q.id);
+      } }, "⋯")),
     actions, preds);
 }
 
@@ -320,7 +360,7 @@ async function loadPlan() {
 
 function needLine(need) {
   const label = need.alts.length
-    ? h("details", {}, h("summary", {}, need.label), h("ul", {}, need.alts.map((name) => h("li", {}, name))))
+    ? folding("need:" + need.label, h("summary", {}, need.label), h("ul", {}, need.alts.map((name) => h("li", {}, name))))
     : need.label;
   return h("div", { class: "need" }, need.count > 1 ? h("span", { class: "count" }, need.count + "× ") : null, label,
     need.fir ? h("span", { class: "fir" }, "FiR") : null, need.optional ? h("span", { class: "muted" }, " (optional)") : null);
@@ -344,14 +384,14 @@ function renderPlan() {
       card.append(...needs.map((n) => section === "notes" && n.text ? h("div", { class: "need" }, n.text) : needLine(n)));
     }
     if (!any) card.append(h("p", { class: "muted small" }, "No items needed."));
-    card.append(h("details", {}, h("summary", { class: "muted small" }, "Objectives"),
+    card.append(folding("objectives:" + quest.id, h("summary", { class: "muted small" }, "Objectives"),
       h("ul", { class: "objectives" }, quest.objectives.map((o) =>
         h("li", { class: o.here ? "" : "elsewhere", title: o.here ? "" : "Other location" }, o.text + (o.optional ? " (optional)" : ""))))));
     nodes.push(card);
   }
   const rows = plan.packing.map((row) => {
     const done = packChecked.has(row.key);
-    const label = row.alts.length ? h("details", {}, h("summary", {}, row.label), h("ul", {}, row.alts.map((n) => h("li", {}, n)))) : row.label;
+    const label = row.alts.length ? folding("pack:" + row.key, h("summary", {}, row.label), h("ul", {}, row.alts.map((n) => h("li", {}, n)))) : row.label;
     return h("li", {}, h("label", {},
       h("input", { type: "checkbox", checked: done, onchange: (e) => {
         e.target.checked ? packChecked.add(row.key) : packChecked.delete(row.key);
@@ -571,7 +611,9 @@ function packPanel() {
     h("span", { class: "what" + (checked.has(row.key) ? " done" : "") }, h("span", { class: "count" }, `${row.count}× `), row.label,
       row.fir ? h("span", { class: "fir" }, "FiR") : null,
       h("span", { class: "for" }, `${SECTION_TITLES[row.section].split(" (")[0]} · ${row.quests.join(", ")}`)))));
-  return h("details", { class: "rm-pack" }, h("summary", {}, `Packing list (${rows.length})`), h("ul", { class: "pack" }, rows));
+  const box = folding("rm-pack", h("summary", {}, `Packing list (${rows.length})`), h("ul", { class: "pack" }, rows));
+  box.className = "rm-pack";
+  return box;
 }
 
 function renderRouteMode() {

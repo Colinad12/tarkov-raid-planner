@@ -48,6 +48,7 @@ after a game patch. That needs internet once, afterwards the planner works offli
    - **Active** - accepted according to your log (or marked by you).
    - **Available, not accepted** - prerequisites done and level fits, but the log has no "accepted" event.
      These are either new quests or quests you finished before the oldest log file. Click **Done** on finished ones.
+   - **Search bar** - finds any quest by name or trader, including finished ones and those of other maps.
    - **Story line tab** (probably not available yet) - need trader loyalty or story progress that the log cannot show.
    - **Any location** - quests the game does not tie to one map.
 3. Tick the quests you want to take into this raid. **Select all active / Deselect all active** help.

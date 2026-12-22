@@ -118,6 +118,8 @@ def make_handler(planner):
                 return self._send(200, planner.check_log_dir(body.get("path")))
             if path == "/api/update-data":
                 return self._send(200, planner.update_data())
+            if path == "/api/search":
+                return self._send(200, planner.search(str(body.get("q", ""))[:100]))
             if path == "/api/plan":
                 result = planner.plan(body.get("map"), [q for q in body.get("quests", []) if isinstance(q, str)])
                 return self._send(200, result) if result else self._send(404, {"error": "Map or data missing"})

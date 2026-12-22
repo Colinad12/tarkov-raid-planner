@@ -223,6 +223,26 @@ class Planner:
             view[key] = self._sorted(view[key])
         return view
 
+    def search(self, text, limit=60):
+        """Quests of every map and every state (also done, failed, locked) whose name or trader matches the text."""
+        catalog = self.catalog()
+        words = (text or "").lower().split()
+        if catalog is None or not words:
+            return {"query": text, "results": [], "total": 0}
+        _, _, overrides, _, info = self._states(catalog)
+        flagged = self.anywhere_ids()
+        found = []
+        for task in catalog.tasks.values():
+            trader = catalog.traders.get(task["trader"], {}).get("name", "?")
+            haystack = f"{task['name']} {trader}".lower()
+            if all(word in haystack for word in words):
+                row = self._quest_row(catalog, task, info, overrides, flagged)
+                groups = catalog.groups(task["id"])
+                row["map"] = ", ".join(catalog.group_names[g] for g in sorted(groups)) if groups else "Any location"
+                found.append(row)
+        found = self._sorted(found)
+        return {"query": text, "results": found[:limit], "total": len(found)}
+
     def predecessors(self, quest_id):
         """Prerequisites of a quest with their current state, only shown on request."""
         catalog = self.catalog()
