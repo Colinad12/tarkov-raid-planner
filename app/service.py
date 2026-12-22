@@ -470,7 +470,7 @@ class Planner:
         return sorted(result, key=lambda e: e["label"].lower())
 
     def route_view(self, group, quest_ids, spawn_key=None, extract_id=None, order=None):
-        """Map, stops, spawn areas and extracts. The order comes from nearest neighbour or from `order`."""
+        """Map, stops, spawn areas and extracts. The order is optimised (see route.py) or comes from `order`."""
         catalog = self.catalog()
         if catalog is None or group not in dict(catalog.map_choices()):
             return None

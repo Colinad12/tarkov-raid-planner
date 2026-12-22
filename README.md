@@ -63,7 +63,8 @@ after a game patch. That needs internet once, afterwards the planner works offli
    - **Any location** - quests the game does not tie to one map.
 3. Tick the quests you want to take into this raid. **Select all active / Deselect all active** help.
 4. On the right you see the map with numbered stops, the items you need per quest and a packing list.
-   Choose a **spawn area** and an **extract**; the stops are ordered from spawn to extract (nearest neighbour).
+   Choose a **spawn area** and an **extract**; the stops are ordered into a short route from spawn to extract (several start routes, improved by 2-opt and Or-opt;
+   straight line distances, the planner does not know the paths on the map). You can still drag stops into your own order.
    Drag stops to change the order.
 5. Click **Start route** for the large map with the stops and checkboxes at the side. **Esc** goes back.
 6. **Export** saves a standalone HTML file (map, route, items) you can open on a second monitor. A copy goes to `export/`.

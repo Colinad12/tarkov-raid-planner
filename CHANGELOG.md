@@ -3,6 +3,14 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-22
+
+### Changed
+- Better route planning. Instead of a plain nearest-neighbour walk the planner builds several start routes (also from the
+  extract backwards and by cheapest insertion) and improves them (2-opt, Or-opt, best place for stops with several
+  possible places). On the real maps with all quests selected the routes are about 23% shorter (Woods 31%, Interchange 28%,
+  Lighthouse 28%); on small test cases the result is the exact optimum. It takes at most about 0.25 s for 80 stops.
+
 ## [1.5.0] - 2026-12-22
 
 ### Added

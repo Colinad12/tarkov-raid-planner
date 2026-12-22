@@ -59,6 +59,49 @@ class Route(unittest.TestCase):
         ordered = route.order_stops(stops, start=(0, 0))
         self.assertEqual([(s["id"], p) for s, p in ordered], [("choice", (20, 0)), ("fix", (60, 0))])
 
+    def test_nearest_neighbour_trap_is_avoided(self):
+        # Spawn in the middle, extract on the far right. Greedy goes to the near left stop first, walks back across
+        # the whole map and leaves the stop next to the extract for last. Going right first and ending there is shorter.
+        stops = [self.stop("left", (-30, 0)), self.stop("right", (40, 0)), self.stop("far right", (180, 0))]
+        start, end = (0, 0), (200, 0)
+        ordered = route.order_stops(stops, start, end)
+        self.assertEqual([s["id"] for s, _ in ordered], ["left", "right", "far right"])
+        self.assertAlmostEqual(route.total_length(ordered, start, end), 30 + 70 + 140 + 20)
+
+    def test_crossing_route_is_untangled(self):
+        # Four stops on a square, listed in an order that makes the greedy route cross itself.
+        stops = [self.stop("a", (0, 0)), self.stop("b", (100, 100)), self.stop("c", (100, 0)), self.stop("d", (0, 100))]
+        ordered = route.order_stops(stops, start=(-10, -10))
+        self.assertAlmostEqual(route.total_length(ordered, start=(-10, -10)), 14.142135 + 300, places=3)
+
+    def test_result_is_never_worse_than_all_orders_for_small_cases(self):
+        import itertools
+        import random
+        rng = random.Random(3)
+        for _ in range(60):
+            stops = [self.stop(i, *[(rng.uniform(0, 400), rng.uniform(0, 400)) for _ in range(rng.randint(1, 2))]) for i in range(rng.randint(3, 5))]
+            start, end = (rng.uniform(0, 400), rng.uniform(0, 400)), (rng.uniform(0, 400), rng.uniform(0, 400))
+            best = min(route.total_length([(stops[i], c) for i, c in zip(order, choice)], start, end)
+                       for order in itertools.permutations(range(len(stops)))
+                       for choice in itertools.product(*[stops[i]["points"] for i in order]))
+            got = route.total_length(route.order_stops(stops, start, end), start, end)
+            self.assertLessEqual(got, best * 1.05 + 1e-6)  # heuristic: at most 5% above the best possible
+
+    def test_every_stop_is_visited_once_and_the_result_is_stable(self):
+        import random
+        rng = random.Random(5)
+        stops = [self.stop(i, *[(rng.uniform(0, 1000), rng.uniform(0, 1000)) for _ in range(rng.randint(1, 3))]) for i in range(50)]
+        first = route.order_stops(stops, start=(0, 0), end=(1000, 1000))
+        self.assertEqual(sorted(s["id"] for s, _ in first), list(range(50)))
+        self.assertTrue(all(p in s["points"] for s, p in first))  # a visited point is one of the stop's own places
+        self.assertEqual([(s["id"], p) for s, p in first], [(s["id"], p) for s, p in route.order_stops(stops, start=(0, 0), end=(1000, 1000))])
+
+    def test_works_without_start_and_without_extract(self):
+        stops = [self.stop("a", (0, 0)), self.stop("b", (500, 0)), self.stop("c", (10, 0))]
+        ordered = route.order_stops(stops)
+        self.assertAlmostEqual(route.total_length(ordered), 500)  # a-c-b or b-c-a, no needless walk back
+        self.assertEqual(len(route.order_stops([self.stop("only", (5, 5))], end=(9, 9))), 1)
+
     def test_empty_and_pointless_stops(self):
         self.assertEqual(route.order_stops([]), [])
         self.assertEqual(route.order_stops([self.stop("x")]), [])

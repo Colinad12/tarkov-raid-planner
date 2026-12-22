@@ -582,7 +582,7 @@ function routeParts(r, large) {
       title: goal.btr ? "BTR: it drives around, the marker on the map shows roughly where" : "No location" }, goal.btr ? "B" : "–"),
     h("label", { class: "txt" }, goal.text + (goal.optional ? " (optional)" : ""), h("span", { class: "q" }, goal.quest_name)),
     tickBox(goal.id))));
-  const summary = `${r.stops.length} stops · about ${r.length_m} m` + (app.order ? " · manual order" : " · automatic (nearest neighbour)");
+  const summary = `${r.stops.length} stops · about ${r.length_m} m` + (app.order ? " · manual order" : " · automatic (optimised)");
   return { controls, view, info, list, unplaced, done, summary, hasUnplaced: r.unplaced.length > 0 };
 }
 
