@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 
-from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, net, profile, quests, route, tarkovdata, updater
+from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, net, profile, quests, route, tarkovdata, updater, wiki
 
 TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Fence",
                 "Lightkeeper", "Ref", "BTR Driver"]
@@ -281,6 +281,20 @@ class Planner:
         found = self._sorted(found)
         return {"query": text, "results": found[:limit], "total": len(found)}
 
+    def wiki_images(self, quest_id):
+        """Guide images of a quest from the Tarkov wiki, for the route mode. Raises SetupError with a readable message."""
+        catalog = self.catalog()
+        task = catalog.tasks.get(quest_id) if catalog else None
+        if task is None:
+            raise SetupError("Unknown quest.")
+        title = wiki.title_from_link(task.get("wikiLink"))
+        if title is None:
+            raise SetupError("There is no wiki page for this quest in the game data.")
+        try:
+            return {"quest": quest_id, "wiki": task["wikiLink"], "images": wiki.images(title)}
+        except wiki.WikiError as error:
+            raise SetupError(str(error))
+
     def predecessors(self, quest_id):
         """Prerequisites of a quest with their current state, only shown on request."""
         catalog = self.catalog()
@@ -313,7 +327,8 @@ class Planner:
         for task in tasks:
             on_map = [o for o in task["objectives"] if task["id"] in flagged or self._on_map(catalog, o, group)]
             result["quests"].append({
-                "id": task["id"], "name": task["name"], "needs": {s: [render(n) for n in plan[task["id"]][s]] for s in SECTIONS},
+                "id": task["id"], "name": task["name"], "wiki": task.get("wikiLink"),
+                "trader": catalog.traders.get(task["trader"], {}).get("name", "?"), "needs": {s: [render(n) for n in plan[task["id"]][s]] for s in SECTIONS},
                 "objectives": [{"text": o["description"], "optional": bool(o.get("optional")), "here": o in on_map}
                                for o in task["objectives"]]})
         titles = {t["id"]: t["name"] for t in tasks}

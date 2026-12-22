@@ -55,7 +55,7 @@ def make_handler(planner):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.wikia.nocookie.net")
             self.end_headers()
             self.wfile.write(body)
 
@@ -122,6 +122,8 @@ def make_handler(planner):
                 return self._send(200, planner.check_updates())
             if path == "/api/update-install":
                 return self._send(200, planner.install_update())
+            if path == "/api/wiki":
+                return self._send(200, planner.wiki_images(str(body.get("quest", ""))))
             if path == "/api/search":
                 return self._send(200, planner.search(str(body.get("q", ""))[:100]))
             if path == "/api/plan":

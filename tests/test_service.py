@@ -483,6 +483,27 @@ class ServerTests(Base):
         status, _ = self.request("POST", "/api/search", {"q": "x"}, {})
         self.assertEqual(status, 403)  # needs the header like every POST
 
+    def test_wiki_endpoint_returns_images_or_a_readable_error(self):
+        catalog = self.planner.catalog()
+        catalog.tasks["a"]["wikiLink"] = "https://escapefromtarkov.fandom.com/wiki/Some_Quest"
+        images = [{"label": "Some Quest Map", "url": "https://static.wikia.nocookie.net/x/a.png", "full": "https://static.wikia.nocookie.net/x/a.png"}]
+        with mock.patch.object(service.wiki, "images", return_value=images) as lookup:
+            status, data = self.request("POST", "/api/wiki", {"quest": "a"}, {"X-Planner": "1"})
+        self.assertEqual((status, json.loads(data)["images"]), (200, images))
+        lookup.assert_called_once_with("Some_Quest")
+        catalog.tasks["b"]["wikiLink"] = "https://evil.example/wiki/X"  # only the Tarkov wiki is asked
+        status, data = self.request("POST", "/api/wiki", {"quest": "b"}, {"X-Planner": "1"})
+        self.assertEqual(status, 400)
+        self.assertIn("no wiki page", json.loads(data)["error"])
+        with mock.patch.object(service.wiki, "images", side_effect=service.wiki.WikiError("The wiki is down.")):
+            status, data = self.request("POST", "/api/wiki", {"quest": "a"}, {"X-Planner": "1"})
+        self.assertEqual((status, json.loads(data)["error"]), (400, "The wiki is down."))
+
+    def test_plan_quests_carry_trader_and_wiki_link_for_the_route_mode(self):
+        self.planner.catalog().tasks["a"]["wikiLink"] = "https://escapefromtarkov.fandom.com/wiki/A"
+        quest = self.planner.plan("customs", ["a"])["quests"][0]
+        self.assertEqual((quest["trader"], quest["wiki"]), ("Prapor", "https://escapefromtarkov.fandom.com/wiki/A"))
+
     def test_update_failure_reaches_the_browser_as_a_readable_message(self):
         headers = {"X-Planner": "1"}
         error = service.net.DownloadError("json.tarkov.dev answered HTTP 502 Bad Gateway. Try again in a minute.")

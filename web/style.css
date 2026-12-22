@@ -139,6 +139,21 @@ button.primary:disabled { background: var(--panel-2); color: var(--muted); borde
 .progress { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .progress .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
 .progress .bar i { display: block; height: 100%; width: 0; background: var(--accent-2); transition: width .2s; }
+.rm-quests { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.qlist { list-style: none; margin: 0; padding: 0; }
+.qitem { border-bottom: 1px solid var(--line); }
+.qrow { display: flex; flex-direction: column; align-items: flex-start; width: 100%; background: transparent; border: 0; padding: 8px 2px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.qrow:hover .title { color: var(--accent); }
+.qrow .title { font-weight: 600; }
+.qrow .meta { color: var(--muted); font-size: 12px; }
+.qdetail { padding: 2px 2px 12px; font-size: 14px; }
+.qdetail .objectives { margin: 4px 0 8px 18px; padding: 0; }
+.gallery { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.gallery figure { margin: 0; }
+.gallery img { width: 100%; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; background: #0d0f12; }
+.gallery figcaption { color: var(--muted); font-size: 12px; margin-top: 2px; }
+dialog.lightbox { max-width: 94vw; max-height: 94vh; padding: 10px; background: var(--panel); color: inherit; border: 1px solid var(--line); border-radius: 8px; text-align: center; cursor: zoom-out; }
+dialog.lightbox img { max-width: 90vw; max-height: 84vh; }
 .rm-pack { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rm-pack summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
 @media (max-width: 1000px) {

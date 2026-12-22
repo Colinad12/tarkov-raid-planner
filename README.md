@@ -77,6 +77,9 @@ show prerequisites (and mark them all as done), wiki link.
   **Objectives done** by hand if you like. A later hand-in in the log replaces your mark automatically.
 - **The log only goes back as far as the log folders you still have.** Quests you accepted or finished before that are
   invisible, so mark them once (Done / Active).
+- **Route mode** (Start route): big map, the stops to tick off, and the quests of the plan. Click a quest to see its
+  objectives and the guide images of the Tarkov wiki (map, stash spots, ...), click an image to enlarge it. The images are
+  loaded from the public wiki (escapefromtarkov.fandom.com) when you open a quest; nothing from your logs is sent.
 - **BTR quests:** the BTR drives around, so objectives of BTR driver quests (and objectives that mention the BTR) are not
   route stops. They are listed under "No fixed location (not in the route)" with a **B**, and a dashed **B** marker on the
   map shows roughly where they are, without a route line to it.

@@ -3,6 +3,16 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-22
+
+### Added
+- Route mode: the list of quests in the plan. A click on a quest shows its objectives and the guide images of the Tarkov
+  wiki (map, "Spot 1", ...) as a visual help, a click on an image shows it large. The images come from the wiki's public
+  API and are kept in memory for the run. The wiki page itself cannot be embedded (the site refuses it), so there is a link.
+
+### Changed
+- The packing list is no longer shown in route mode (it is still in the planning view).
+
 ## [1.4.1] - 2026-12-22
 
 ### Fixed

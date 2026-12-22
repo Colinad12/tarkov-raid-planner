@@ -636,21 +636,56 @@ function stopRoute() {
   if (app.route) renderRouteCard();
 }
 
-function packPanel() {
-  if (!app.plan || !app.plan.packing.length) return null;
-  const checked = loadTicks("pack");
-  const rows = app.plan.packing.map((row) => h("li", {}, h("label", {},
-    h("input", { type: "checkbox", checked: checked.has(row.key), onchange: (e) => {
-      e.target.checked ? checked.add(row.key) : checked.delete(row.key);
-      saveTicks("pack", checked);
-      e.target.closest("li").querySelector(".what").classList.toggle("done", e.target.checked);
-    } }),
-    h("span", { class: "what" + (checked.has(row.key) ? " done" : "") }, h("span", { class: "count" }, `${row.count}× `), row.label,
-      row.fir ? h("span", { class: "fir" }, "FiR") : null,
-      h("span", { class: "for" }, `${SECTION_TITLES[row.section].split(" (")[0]} · ${row.quests.join(", ")}`)))));
-  const box = folding("rm-pack", h("summary", {}, `Packing list (${rows.length})`), h("ul", { class: "pack" }, rows));
-  box.className = "rm-pack";
-  return box;
+// Route mode: the quests in this plan. A click opens its objectives and the guide images of the Tarkov wiki
+// (map, "Spot 1" ...) as a visual help; a click on an image shows it large.
+const wikiCache = new Map(); // quest id -> answer of /api/wiki (or {error})
+
+function questsPanel() {
+  if (!app.plan || !app.plan.quests.length) return null;
+  const entries = app.plan.quests.map((q) => {
+    const key = "qd:" + q.id;
+    const detail = h("div", { class: "qdetail", hidden: !openKeys.has(key) });
+    const toggle = () => {
+      detail.hidden = !detail.hidden;
+      detail.hidden ? openKeys.delete(key) : openKeys.add(key);
+      if (!detail.hidden) fillQuestDetail(q, detail);
+    };
+    if (!detail.hidden) fillQuestDetail(q, detail);
+    return h("li", { class: "qitem" },
+      h("button", { class: "qrow", "aria-expanded": String(!detail.hidden), onclick: toggle },
+        h("span", { class: "title" }, q.name), h("span", { class: "meta" }, q.trader)),
+      detail);
+  });
+  return h("div", { class: "rm-quests" }, h("div", { class: "need-title" }, `Quests (${entries.length})`),
+    h("p", { class: "muted small" }, "Click a quest for its objectives and the wiki guide images."), h("ul", { class: "qlist" }, entries));
+}
+
+async function fillQuestDetail(q, box) {
+  const objectives = h("ul", { class: "objectives" }, q.objectives.map((o) =>
+    h("li", { class: o.here ? "" : "elsewhere", title: o.here ? "" : "Other location" }, o.text + (o.optional ? " (optional)" : ""))));
+  const gallery = h("div", { class: "gallery" });
+  box.replaceChildren(objectives, q.wiki ? h("a", { href: q.wiki, target: "_blank", rel: "noopener noreferrer" }, "Open the wiki page") : null, gallery);
+  let answer = wikiCache.get(q.id);
+  if (!answer) {
+    gallery.append(h("p", { class: "muted small" }, "Loading guide images from the wiki …"));
+    try {
+      answer = await api("/api/wiki", { quest: q.id });
+    } catch (error) {
+      answer = { error: error.message };
+    }
+    wikiCache.set(q.id, answer);
+  }
+  if (answer.error) gallery.replaceChildren(h("p", { class: "muted small" }, "No guide images: " + answer.error));
+  else if (!answer.images.length) gallery.replaceChildren(h("p", { class: "muted small" }, "The wiki page has no guide images."));
+  else gallery.replaceChildren(...answer.images.map((image) => h("figure", {},
+    h("img", { src: image.url, alt: image.label, loading: "lazy", onclick: () => showLarge(image) }), h("figcaption", {}, image.label))));
+}
+
+function showLarge(image) {
+  const dialog = h("dialog", { class: "lightbox", onclick: () => dialog.close(), onclose: () => dialog.remove() },
+    h("img", { src: image.full, alt: image.label }), h("div", { class: "muted small" }, image.label + " · click to close"));
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function renderRouteMode() {
@@ -680,7 +715,7 @@ function renderRouteMode() {
       r.stops.length ? p.list : h("p", { class: "muted small" }, "None of the selected goals has a position on this map."),
       p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (not in the route)") : null,
       p.hasUnplaced ? p.unplaced : null,
-      packPanel()));
+      questsPanel()));
   const top = document.querySelector(".topbar").offsetHeight;
   root.style.setProperty("--top", top + "px");
   root.replaceChildren(h("div", { class: "rm-map" }, p.view), side);
