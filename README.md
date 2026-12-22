@@ -112,8 +112,10 @@ show prerequisites (and mark them all as done), wiki link.
 
 - Game data: [tarkov.dev](https://tarkov.dev) (JSON API at `json.tarkov.dev`), a community project by
   [the-hideout](https://github.com/the-hideout). The coordinate conversion follows their map code (MIT license).
+- **The planner's own code and docs** are under the MIT license (see `LICENSE`).
 - **Map pictures:** [Escape from Tarkov SVG Maps](https://github.com/the-hideout/tarkov-dev-svg-maps) by Shebuka and the
   tarkov.dev community, licensed **CC BY-NC-SA 4.0** (attribution, non-commercial, share alike). The pictures were modified:
-  floors other than the ground level are hidden. Because of this license the planner must not be sold or used commercially.
+  floors other than the ground level are hidden. The MIT license does not cover them: a copy of this project that includes
+  `data/maps/` may only be used and shared non-commercially, and it must keep `data/maps/ATTRIBUTION.txt`.
 - The optional portable Python comes from python.org (Python Software Foundation license).
 - Escape from Tarkov is a trademark of Battlestate Games.
