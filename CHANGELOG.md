@@ -3,6 +3,11 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-22
+
+### Fixed
+- The map preview is limited to about 70% of the window height, so tall maps like Streets of Tarkov no longer blow up the column.
+
 ## [1.1.0] - 2026-12-22
 
 ### Changed

@@ -78,6 +78,8 @@ details.group > summary { cursor: pointer; color: var(--muted); margin: 14px 0 6
 .route-controls select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; }
 .mapview { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #0d0f12; touch-action: none; cursor: grab; }
 .mapview.dragging { cursor: grabbing; }
+/* Preview: never taller than about 70% of the window, so tall maps (Streets) do not blow up the column */
+.mapview { width: min(100%, calc(70vh * var(--aspect, 1))); margin-inline: auto; }
 .mapbox { position: relative; width: 100%; transform-origin: 0 0; --inv: 1; }
 .mapbox img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 .mapbox .grid { position: absolute; inset: 0; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 10% 10%; }
