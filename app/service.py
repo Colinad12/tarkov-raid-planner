@@ -139,7 +139,7 @@ class Planner:
         """Quests, die der Nutzer als "Any location" markiert hat."""
         return set(profile.load(self.profile_path)["anywhere"])
 
-    def _quest_row(self, catalog, task, info, overrides, flagged=(), automatic=False):
+    def _quest_row(self, catalog, task, info, overrides, flagged=(), automatic=False):  # automatic: location is "any"
         row = info[task["id"]]
         trader = catalog.traders.get(task["trader"], {}).get("name", "?")
         # any_location: "manual" = vom Nutzer markiert, "auto" = laut Daten an keine Karte gebunden, sonst None
@@ -147,6 +147,7 @@ class Planner:
         return {"id": task["id"], "name": task["name"], "trader": trader, "level": task.get("minPlayerLevel", 0),
                 "category": row["category"], "source": row["source"], "ready": bool(row.get("ready")),
                 "override": task["id"] in overrides, "trader_hint": row["trader_hint"], "any_location": any_location,
+                "gate": row.get("gate"),
                 "wiki": task.get("wikiLink"), "has_preds": bool(task.get("taskRequirements"))}
 
     @staticmethod
@@ -165,7 +166,7 @@ class Planner:
         view = {"map": {"key": group, "name": catalog.group_names[group]}, "log": stats,
                 "level_known": self.config()["pmc_level"] is not None,
                 "unknown_quests": sorted(q for q in log_status if q not in catalog.tasks),
-                "active": [], "available": [], "anywhere_active": [], "anywhere_available": [], "hidden": {}}
+                "active": [], "available": [], "anywhere_active": [], "anywhere_available": [], "gated": [], "hidden": {}}
         flagged = self.anywhere_ids()
         free = {t["id"]: t for t in catalog.tasks_anywhere()}  # laut Daten an keine Karte gebunden
         free.update({i: catalog.tasks[i] for i in flagged if i in catalog.tasks})  # vom Nutzer als Any location markiert
@@ -175,9 +176,11 @@ class Planner:
                 category = info[task["id"]]["category"]
                 if category in CATEGORY_SHOWN:
                     view[bucket + category].append(self._quest_row(catalog, task, info, overrides, flagged, bool(bucket)))
+                elif category == "gated" and not bucket:  # any-location quests would repeat on every map
+                    view["gated"].append(self._quest_row(catalog, task, info, overrides, flagged, False))
                 elif not bucket:
                     view["hidden"][category] = view["hidden"].get(category, 0) + 1
-        for key in ("active", "available", "anywhere_active", "anywhere_available"):
+        for key in ("active", "available", "anywhere_active", "anywhere_available", "gated"):
             view[key] = self._sorted(view[key])
         return view
 

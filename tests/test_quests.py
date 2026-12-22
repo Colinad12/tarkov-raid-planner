@@ -116,29 +116,46 @@ class Availability(unittest.TestCase):
         _, info = run(cat, {})
         self.assertEqual(info["high"]["category"], "available")
 
-    def test_trader_requirements_do_not_block_but_hint(self):
+    def test_trader_requirements_make_a_quest_gated_with_a_hint(self):
+        # The log cannot show loyalty levels, so such a quest must not be offered as "available".
         cat = catalog([task("t", traderRequirements=[{"trader": "t1", "value": 3}])])
         _, info = run(cat, {})
-        self.assertEqual(info["t"]["category"], "available")
+        self.assertEqual((info["t"]["category"], info["t"]["gate"]), ("gated", "trader loyalty level"))
         self.assertTrue(info["t"]["trader_hint"])
+
+    def test_story_or_trader_progress_makes_a_quest_gated(self):
+        cat = catalog([task("s", otherRequirements=["globalVariable"])])
+        _, info = run(cat, {})
+        self.assertEqual((info["s"]["category"], info["s"]["gate"]), ("gated", "story or trader progress"))
+
+    def test_gated_quest_that_the_log_shows_as_accepted_is_active(self):
+        cat = catalog([task("s", otherRequirements=["globalVariable"], traderRequirements=[{"trader": "t1", "value": 3}])])
+        _, info = run(cat, {"s": "started"})
+        self.assertEqual(info["s"]["category"], "active")
+
+    def test_level_wins_over_gating(self):
+        cat = catalog([task("s", minPlayerLevel=50, otherRequirements=["dialogue"])])
+        _, info = run(cat, {}, level=10)
+        self.assertEqual(info["s"]["category"], "level")
 
 
 class MapAssignment(unittest.TestCase):
     def test_variants_share_one_group(self):
-        cat = catalog([task("a", objectives=[obj("visit", [GZ, GZ21])]), task("b", objectives=[obj("visit", [CUSTOMS])])])
+        cat = catalog([task("a", map=GZ21), task("b", map=CUSTOMS)])
         self.assertEqual([t["id"] for t in cat.tasks_on("ground-zero")], ["a"])
         self.assertEqual([k for k, _ in cat.map_choices()], ["customs", "ground-zero"])
 
-    def test_objective_without_map_binds_nothing(self):
-        cat = catalog([task("a", objectives=[obj("findItem"), obj("visit", [CUSTOMS])]), task("b", objectives=[obj("giveItem")])])
+    def test_quest_location_decides_not_the_objectives(self):
+        # Like in the game's quest list: a quest sits under its location, whatever maps its objectives name.
+        cat = catalog([task("a", map=CUSTOMS, objectives=[obj("visit", [FACTORY])]),
+                       task("b", map=None, objectives=[obj("visit", [CUSTOMS])])])
         self.assertEqual([t["id"] for t in cat.tasks_on("customs")], ["a"])
+        self.assertEqual(cat.tasks_on("factory"), [])
         self.assertEqual([t["id"] for t in cat.tasks_anywhere()], ["b"])
 
-    def test_zone_and_key_maps_count(self):
-        cat = catalog([task("a", objectives=[{"id": "o", "type": "mark", "description": "d", "zones": [{"map": FACTORY}]}]),
-                       task("b", neededKeys=[{"map": CUSTOMS, "keys": ["i2"]}])])
-        self.assertEqual([t["id"] for t in cat.tasks_on("factory")], ["a"])
-        self.assertEqual([t["id"] for t in cat.tasks_on("customs")], ["b"])
+    def test_unknown_location_counts_as_any_location(self):
+        cat = catalog([task("c", map="m-not-in-the-data")])
+        self.assertEqual([t["id"] for t in cat.tasks_anywhere()], ["c"])
 
     def test_predecessors_are_recursive(self):
         cat = catalog([task("a"), task("b", [("a", ["complete"])]), task("c", [("b", ["complete"])])])

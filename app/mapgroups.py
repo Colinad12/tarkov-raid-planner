@@ -16,9 +16,6 @@ GROUPS = {
 # Nicht spielbar bzw. nur Tutorial: erscheint nicht in der Kartenauswahl.
 HIDDEN = {"ground-zero-tutorial"}
 
-# Nennt ein Ziel mindestens so viele Gruppen, gilt es als "überall erledigbar" und bindet die Quest an keine Karte.
-ANYWHERE_MIN_GROUPS = 8
-
 _VARIANT_TO_GROUP = {variant: key for key, variants in GROUPS.items() for variant in variants}
 
 

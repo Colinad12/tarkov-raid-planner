@@ -119,7 +119,7 @@ async function loadMap(key) {
   }
   const log = app.view.log;
   $("log-stand").textContent = log.found ? `Log status: ${log.stand_text || "–"} (${log.ms} ms)` : "Log status: no log folder found";
-  const known = new Set([...app.view.active, ...app.view.available, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
+  const known = new Set([...app.view.active, ...app.view.available, ...app.view.gated, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
   app.selected = new Set(store.get("sel:" + key, []).filter((id) => known.has(id)));
   const saved = store.get("route:" + key, {});
   app.spawn = saved.spawn || null;
@@ -162,10 +162,20 @@ function renderQuests() {
     + "Click Done on the ones you have finished and they disappear from this list."));
   nodes.push(...questList(view.available, "Nothing available."));
 
+  if (view.gated.length) {
+    nodes.push(h("details", { class: "group" }, h("summary", {}, `Probably not available yet (${view.gated.length})`),
+      h("p", { class: "muted small" },
+        "These need trader loyalty or story progress that the log cannot show, so they are most likely not offered to you yet. "
+        + "If you can already accept one in the game, click Active (or Done if you finished it)."),
+      ...view.gated.map(questCard)));
+  }
+
+  // Like in the game's quest list: a quest sits under its location, quests without one are "any location"
   const anywhere = view.anywhere_active.length + view.anywhere_available.length;
   if (anywhere) {
     nodes.push(h("details", { class: "group" }, h("summary", {}, `Any location (${anywhere})`),
-      h("p", { class: "muted small" }, "Quests that are not tied to one map. Any quest can be marked as \"any location\" in its ⋯ menu; it then shows up here on every map."),
+      h("p", { class: "muted small" }, "Quests that the game does not tie to one map. Their objectives that fit this map are used for items and route. "
+        + "You can also mark any other quest as \"any location\" in its ⋯ menu."),
       ...questList([...view.anywhere_active, ...view.anywhere_available], "")));
   }
   const hidden = Object.entries(view.hidden).filter(([, n]) => n > 0);
@@ -199,7 +209,8 @@ function questCard(q) {
   if (q.source === "override") badges.push(h("span", { class: "badge manual" }, "manual"));
   if (q.source === "inferred") badges.push(h("span", { class: "badge guess", title: "Derived from a follow-up quest" }, "probably accepted"));
   if (q.any_location === "manual") badges.push(h("span", { class: "badge manual", title: "You marked this quest as any location" }, "any location"));
-  if (q.trader_hint) badges.push(h("span", { class: "badge", title: "Trader level required, not checked" }, "Trader level"));
+  if (q.gate) badges.push(h("span", { class: "badge guess", title: "Needs " + q.gate }, q.gate.startsWith("trader") ? "trader level" : "story progress"));
+  else if (q.trader_hint) badges.push(h("span", { class: "badge", title: "Trader level required, not checked" }, "Trader level"));
 
   const checkbox = h("input", { type: "checkbox", "aria-label": q.name, checked: app.selected.has(q.id),
     onchange: (e) => { e.target.checked ? app.selected.add(q.id) : app.selected.delete(q.id); selectionChanged(); } });

@@ -31,17 +31,13 @@ class Catalog:
         return {self.group_of[m] for m in ids if m in self.group_of}
 
     def _task_groups(self, task):
-        groups = set()
-        for objective in task["objectives"]:
-            found = self.objective_groups(objective)
-            if len(found) < mapgroups.ANYWHERE_MIN_GROUPS:
-                groups |= found
-        for needed in task.get("neededKeys", []):
-            if needed.get("map") in self.group_of:
-                groups.add(self.group_of[needed["map"]])
-        if task.get("map") in self.group_of:
-            groups.add(self.group_of[task["map"]])
-        return groups
+        """Map group of a quest. Like in EFT, a quest belongs to its location (task.map).
+
+        A quest without a location is an "any location" quest and has no map group. The objectives are not used for
+        this: a quest can have objectives on several maps and still sit under one location in the game's quest list.
+        """
+        group = self.group_of.get(task.get("map"))
+        return {group} if group else set()
 
     def groups(self, task_id):
         return self._groups[task_id]
@@ -129,8 +125,9 @@ def classify(catalog, states, level=None, faction=None):
     locked                          Vorgänger fehlen
     level                           Vorgänger erfüllt, aber PMC-Level zu niedrig
     blocked                         eine ausschließende Quest ist bereits erledigt
-    other_faction                   gehört der anderen Fraktion
-    Händlerstufen (traderRequirements) werden ignoriert und nur als Hinweis geführt.
+    other_faction                   belongs to the other faction
+    gated                           needs story/trader progress or a trader loyalty level the log cannot show ("gate"
+                                    holds the reason)
     """
     out = {}
     for tid, task in catalog.tasks.items():
@@ -143,7 +140,9 @@ def classify(catalog, states, level=None, faction=None):
         elif state in ("failed", "closed"):
             out[tid] = {"category": "failed" if state == "failed" else "done", "source": source}
         else:
-            out[tid] = {"category": _availability(task, states, level, faction), "source": "computed"}
+            category = _availability(task, states, level, faction)
+            gate = category.partition(":")[2] or None  # reason text of a "gated:<reason>" category
+            out[tid] = {"category": category.partition(":")[0], "source": "computed", "gate": gate}
         out[tid]["trader_hint"] = bool(task.get("traderRequirements"))
     return out
 
@@ -160,4 +159,10 @@ def _availability(task, states, level, faction):
             return "blocked"
     if level is not None and task.get("minPlayerLevel", 0) > level:
         return "level"
+    # Story/trader progress ("globalVariable", "dialogue") and trader loyalty levels cannot be seen in the log. A quest
+    # that needs one of them is probably not available yet, so it must not show up as "available".
+    if task.get("otherRequirements"):
+        return "gated:story or trader progress"
+    if task.get("traderRequirements"):
+        return "gated:trader loyalty level"
     return "available"

@@ -22,7 +22,7 @@ def objective(kind, **extra):
 
 def make_cache():
     def task(tid, reqs=(), level=1, objectives=None, **extra):
-        return {"id": tid, "name": "Quest " + tid, "trader": "tr", "minPlayerLevel": level, "failOn": [],
+        return {"id": tid, "name": "Quest " + tid, "trader": "tr", "minPlayerLevel": level, "failOn": [], "map": CUSTOMS,
                 "taskRequirements": [{"task": r, "status": ["complete"]} for r in reqs],
                 "objectives": objectives or [objective("visit")], **extra}
     def zoned(oid, x, z):
@@ -31,7 +31,7 @@ def make_cache():
     tasks = {t["id"]: t for t in (
         task("a"), task("b", ["a"]), task("c", ["b"]), task("high", level=60),
         task("pack", objectives=[objective("plantItem", items=["i1"], count=2)]),
-        task("anywhere", objectives=[{"id": "o", "type": "giveItem", "description": "gib", "items": ["i1"], "count": 1}]),
+        task("anywhere", map=None, objectives=[{"id": "o", "type": "giveItem", "description": "give", "items": ["i1"], "count": 1}]),
         task("route1", objectives=[zoned("far", 90, 50), zoned("near", 10, 50),
                                    {**objective("extract"), "id": "ex", "description": "Extrahiere", "exitName": "ex_gate"}]),
     )}
@@ -153,6 +153,15 @@ class ServiceTests(Base):
         self.assertEqual(self.planner.predecessors("c")["bulk_marked"], 1)
         self.planner.unmark_predecessors("c")
         self.assertEqual(self.planner.predecessors("c")["bulk_marked"], 0)
+
+    def test_quests_needing_story_progress_are_listed_as_probably_not_available(self):
+        catalog = self.planner.catalog()
+        catalog.tasks["pack"]["otherRequirements"] = ["dialogue"]
+        view = self.planner.map_view("customs")
+        self.assertNotIn("pack", self.ids(view["available"]))
+        row = next(q for q in view["gated"] if q["id"] == "pack")
+        self.assertEqual(row["gate"], "story or trader progress")
+        self.assertIsNone(next(q for q in view["available"] if q["id"] == "route1")["gate"])
 
     def test_any_location_flag_moves_quest_to_the_free_list(self):
         before = self.planner.map_view("customs")

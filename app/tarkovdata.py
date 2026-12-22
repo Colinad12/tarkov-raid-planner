@@ -137,7 +137,10 @@ def _slim_task(task, text):
     result = {k: task.get(k) for k in ("id", "trader", "factionName", "minPlayerLevel", "kappaRequired",
                                        "lightkeeperRequired", "wikiLink", "map", "taskRequirements",
                                        "traderRequirements", "neededKeys")}
-    result.update(name=text(task["name"]), objectives=objectives, failOn=fail_on)
+    # Only the kinds ("globalVariable", "dialogue") of the extra requirements are kept: the planner cannot evaluate them,
+    # it only needs to know that a quest has them.
+    other = [r.get("type") for r in task.get("otherRequirements") or []]
+    result.update(name=text(task["name"]), objectives=objectives, failOn=fail_on, otherRequirements=other)
     return {k: v for k, v in result.items() if v not in (None, [])}
 
 
