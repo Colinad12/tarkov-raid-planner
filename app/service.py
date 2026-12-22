@@ -6,7 +6,7 @@ import os
 import threading
 import time
 
-from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, profile, quests, route, tarkovdata
+from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, net, profile, quests, route, tarkovdata
 
 TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Fence",
                 "Lightkeeper", "Ref", "BTR Driver"]
@@ -31,8 +31,9 @@ class Planner:
         self._lock = threading.RLock()
         self._catalog = None
         self._catalog_stamp = None
+        self._detected = None  # (time, log folders found) of the last search
 
-    # --- Grunddaten -------------------------------------------------------------------------------------------
+    # --- Basics -----------------------------------------------------------------------------------------------
 
     def config(self):
         return config.load(self.config_path)
@@ -56,12 +57,13 @@ class Planner:
         cfg = self.config()
         if cfg["log_dir"] and os.path.isdir(cfg["log_dir"]):
             return cfg["log_dir"]
-        found = config.find_log_dir()
+        found = self.detected_log_dirs()
         if found:
             with self._lock:
-                cfg["log_dir"] = found
+                cfg["log_dir"] = found[0]["path"]
                 config.save(cfg, self.config_path)
-        return found
+            return found[0]["path"]
+        return None
 
     def version(self):
         """Commit date and hash, filled in by git archive when the zip is built. "dev" when run from the repository."""
@@ -72,25 +74,41 @@ class Planner:
             return "dev"
         return "dev" if not text or "$Format" in text else text
 
+    def detected_log_dirs(self):
+        """Log folders found on this PC, newest first. The search is cached for a minute (it is only needed for the setup)."""
+        with self._lock:
+            now = time.time()
+            if self._detected is None or now - self._detected[0] > 60:
+                self._detected = (now, config.find_log_dirs())
+            return self._detected[1]
+
     def state(self):
         cfg = self.config()
         catalog = self.catalog()
+        found = self.detected_log_dirs()
         return {
             "version": self.version(),
             "configured": cfg["pmc_level"] is not None and cfg["faction"] in ("USEC", "BEAR"),
             "config": {k: cfg[k] for k in ("log_dir", "mode", "pmc_level", "faction")},
-            "detected_log_dir": config.find_log_dir(),
+            "detected_log_dir": found[0]["path"] if found else None,
+            "detected_log_dirs": [{"path": f["path"], "sessions": f["sessions"],
+                                   "newest_text": time.strftime("%d.%m.%Y %H:%M", time.localtime(f["newest"])) if f["newest"] else None}
+                                  for f in found],
             "has_data": catalog is not None,
             "has_maps": bool(mapassets.load(self.maps_dir)),
             "data": ({k: self._meta["meta"].get(k) for k in ("mode", "lang", "fetched_at")} if catalog else None),
         }
 
-    # --- Einrichtung ------------------------------------------------------------------------------------------
+    # --- Setup ------------------------------------------------------------------------------------------------
 
     def check_log_dir(self, path):
+        """Checks a folder the user typed. A game folder is accepted too: the log folder below it is found and returned."""
         if not path or not os.path.isdir(path):
-            return {"ok": False, "sessions": 0}
-        return {"ok": True, "sessions": len(logparser.find_push_logs(path))}
+            return {"ok": False, "sessions": 0, "exists": False}
+        resolved = config.resolve_log_dir(path)
+        if resolved is None:
+            return {"ok": False, "sessions": 0, "exists": True}
+        return {"ok": True, "sessions": len(logparser.find_push_logs(resolved)), "exists": True, "resolved": resolved}
 
     def setup(self, payload):
         try:
@@ -106,13 +124,15 @@ class Planner:
         log_dir = (payload.get("log_dir") or "").strip() or None
         if log_dir and not os.path.isdir(log_dir):
             raise SetupError("The log folder does not exist.")
+        if log_dir:
+            log_dir = config.resolve_log_dir(log_dir) or log_dir  # a game folder becomes the Logs folder inside it
         with self._lock:
             cfg = self.config()
             cfg.update(pmc_level=level, faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir)
             config.save(cfg, self.config_path)
         return self.state()
 
-    # --- Log-Abgleich -----------------------------------------------------------------------------------------
+    # --- Log sync ---------------------------------------------------------------------------------------------
 
     def sync(self):
         """Incremental sync with the logs. Without a log folder the planner keeps working with manual marks only."""
@@ -137,7 +157,7 @@ class Planner:
         info = quests.classify(catalog, states, cfg["pmc_level"], cfg["faction"])
         return stats, log_status, overrides, states, info
 
-    # --- Sichten ----------------------------------------------------------------------------------------------
+    # --- Views ------------------------------------------------------------------------------------------------
 
     def maps(self):
         catalog = self.catalog()
@@ -420,7 +440,7 @@ class Planner:
         groups = catalog.objective_groups(objective)
         return not groups or group in groups
 
-    # --- Markierungen -----------------------------------------------------------------------------------------
+    # --- Marks ------------------------------------------------------------------------------------------------
 
     def set_override(self, quest_id, state):
         catalog = self.catalog()
@@ -470,12 +490,22 @@ class Planner:
             profile.clear_bulk(data, quest_id)
             profile.save(self.profile_path, data)
 
-    # --- Spieldaten -------------------------------------------------------------------------------------------
+    # --- Game data --------------------------------------------------------------------------------------------
 
     def update_data(self):
+        """Downloads game data and map images. A failed download becomes a message the user can act on, the existing
+        data stays untouched. Problems with the map images alone are reported as a warning."""
         cfg = self.config()
-        with self._lock:
-            cache = tarkovdata.update(self.cache_path, cfg["mode"], cfg["lang"], progress=lambda _: None,
-                                      maps_dir=self.maps_dir)
+        warnings = []
+        try:
+            with self._lock:
+                cache = tarkovdata.update(self.cache_path, cfg["mode"], cfg["lang"],
+                                          progress=lambda line: warnings.append(line.strip()) if "could not be" in line else None,
+                                          maps_dir=self.maps_dir)
+        except net.DownloadError as error:
+            raise SetupError(str(error))
         self._catalog = None
-        return {"quests": len(cache["tasks"]), "maps": len(cache["maps"]), "items": len(cache["items"])}
+        result = {"quests": len(cache["tasks"]), "maps": len(cache["maps"]), "items": len(cache["items"])}
+        if warnings:
+            result["warning"] = warnings[0]
+        return result

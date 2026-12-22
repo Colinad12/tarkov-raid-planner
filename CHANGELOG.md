@@ -3,6 +3,22 @@
 All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-22
+
+### Added
+- Much better search for the log folder: it asks the Windows program list and Steam (all libraries, `libraryfolders.vdf`)
+  where the game is installed, checks the usual folders of every fixed drive and the AppData folders, and recognises a log
+  folder by its content. Works for the Steam version. All folders found are offered in the setup window.
+- A game folder is accepted as well: the `Logs` folder below it is used.
+
+### Changed
+- Downloads are retried (three attempts) and failures name the server and what to do (short outage, VPN, proxy, antivirus).
+  Existing data is never touched by a failed update. Problems with the map images alone are shown as a warning.
+- The console window names unexpected errors (`Error while handling ...`) so they can be reported.
+
+### Fixed
+- A few leftover German texts in code comments and test messages.
+
 ## [1.0.0] - 2026-12-22
 
 First release that is ready to share.

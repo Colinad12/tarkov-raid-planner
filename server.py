@@ -36,7 +36,12 @@ def make_handler(planner):
         def log_message(self, *args):  # write nothing to the console: paths and parameters stay private
             pass
 
-        # --- Hilfen ---------------------------------------------------------------------------------------------
+        def _report(self, error):
+            """Names an unexpected error in the console window, so it can be reported. Request paths carry no personal data."""
+            print(f"Error while handling {self.command} {urlparse(self.path).path}: {type(error).__name__}: {str(error)[:200]}",
+                  file=sys.stderr, flush=True)
+
+        # --- Helpers --------------------------------------------------------------------------------------------
 
         def _allowed_host(self):
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
@@ -61,7 +66,7 @@ def make_handler(planner):
             raw = self.rfile.read(length) if length else b"{}"
             return json.loads(raw or b"{}")
 
-        # --- Routen ---------------------------------------------------------------------------------------------
+        # --- Routes ---------------------------------------------------------------------------------------------
 
         def do_GET(self):
             if not self._allowed_host():
@@ -71,7 +76,8 @@ def make_handler(planner):
                 if path.startswith("/api/"):
                     return self._api_get(path)
                 return self._static(path)
-            except Exception:  # no details to the outside, the interface shows a general message
+            except Exception as error:  # no details to the browser, the interface shows a general message
+                self._report(error)
                 return self._send(500, {"error": "Internal error"})
 
         def do_POST(self):
@@ -87,7 +93,8 @@ def make_handler(planner):
                 return self._send(400, {"error": str(error)})
             except ValueError:
                 return self._send(400, {"error": "Invalid request"})
-            except Exception:
+            except Exception as error:
+                self._report(error)
                 return self._send(500, {"error": "Internal error"})
 
         def _api_get(self, path):

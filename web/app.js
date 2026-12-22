@@ -137,7 +137,7 @@ async function refreshRight() {
   await Promise.all([loadPlan(), loadRoute()]);
 }
 
-// --- Missionsliste ------------------------------------------------------------------------------------------
+// --- Quest list ---------------------------------------------------------------------------------------------
 
 function renderQuests() {
   const view = app.view;
@@ -349,7 +349,7 @@ function renderPlan() {
   $("result").replaceChildren(...nodes);
 }
 
-// --- Karte & Route ------------------------------------------------------------------------------------------
+// --- Map & route --------------------------------------------------------------------------------------------
 
 function routeBody() {
   return { map: app.mapKey, quests: [...app.selected], spawn: app.spawn, extract: app.extract, order: app.order };
@@ -662,8 +662,9 @@ async function updateData() {
     await refreshState();
     await loadMaps();
     if (app.mapKey) await loadMap(app.mapKey);
+    if (result.warning) alert("The game data was updated, but: " + result.warning);
   } catch (error) {
-    alert("Update failed: " + error.message + "\nCheck your internet connection. Existing data is kept.");
+    alert("Update failed.\n\n" + error.message); // the server explains what went wrong and that existing data is kept
     $("btn-update").textContent = "Update data";
   } finally {
     buttons.forEach((b) => { b.disabled = false; });
@@ -680,16 +681,39 @@ function openSetup(firstRun) {
   $("setup-error").textContent = "";
   $("setup-cancel").hidden = firstRun;
   $("setup").addEventListener("cancel", (e) => { if (firstRun) e.preventDefault(); }, { once: true });
+  renderLogCandidates();
   checkLogDir();
   $("setup").showModal();
+}
+
+const STEAM_HINT = "In Steam: right-click Escape from Tarkov > Manage > Browse local files, then paste that folder here "
+  + "(the planner looks for the Logs folder inside it).";
+
+// Log folders the planner found by itself, as buttons: one click fills the field
+function renderLogCandidates() {
+  const box = $("f-logdir-candidates");
+  const found = app.state.detected_log_dirs || [];
+  box.replaceChildren(...(found.length ? [h("div", { class: "muted small" }, "Found on this PC:")] : []),
+    ...found.map((f) => h("button", { type: "button", class: "small candidate", onclick: () => { $("f-logdir").value = f.path; checkLogDir(); } },
+      `${f.path}  ·  ${f.sessions} sessions` + (f.newest_text ? `, last used ${f.newest_text}` : ""))));
 }
 
 async function checkLogDir() {
   const info = $("f-logdir-info");
   const path = $("f-logdir").value.trim();
-  if (!path) { info.textContent = "Leave empty to search for the folder automatically."; return; }
+  if (!path) {
+    info.textContent = app.state.detected_log_dir ? "Leave empty to use the folder found automatically."
+      : "No log folder was found automatically. " + STEAM_HINT;
+    return;
+  }
   const result = await api("/api/check-log-dir", { path });
-  info.textContent = result.ok ? `Found: ${result.sessions} log files with quest data.` : "This folder does not exist.";
+  if (result.ok) {
+    info.textContent = `Found: ${result.sessions} log files with quest data` + (result.resolved && result.resolved !== path ? ` in ${result.resolved}.` : ".");
+  } else if (result.exists) {
+    info.textContent = "This folder exists but has no Tarkov log sessions (folders named log_...). " + STEAM_HINT;
+  } else {
+    info.textContent = "This folder does not exist.";
+  }
 }
 
 async function saveSetup(event) {

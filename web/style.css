@@ -138,6 +138,9 @@ button.primary:disabled { background: var(--panel-2); color: var(--muted); borde
   .rm-map .mapview { width: 100%; }
 }
 
+.candidates { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.candidates .candidate { text-align: left; overflow-wrap: anywhere; }
+
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 20px; width: min(480px, 92vw); }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog label { display: block; margin: 10px 0; }

@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -97,6 +98,52 @@ class ServiceTests(Base):
                         {"pmc_level": 30, "faction": "BEAR", "mode": "xyz"}):
             with self.assertRaises(service.SetupError):
                 planner.setup(payload)
+
+    def test_setup_turns_a_game_folder_into_its_logs_folder(self):
+        game = os.path.join(self.root, "SteamLibrary", "Escape from Tarkov")
+        logs = os.path.join(game, "Logs")
+        os.makedirs(os.path.join(logs, "log_2025.03.12_18-20-10_1.0.0.0.1"))
+        check = self.planner.check_log_dir(game)
+        self.assertEqual((check["ok"], check["exists"], check["resolved"]), (True, True, logs))
+        self.planner.setup({"pmc_level": 42, "faction": "BEAR", "mode": "pve", "log_dir": game})
+        self.assertEqual(self.planner.config()["log_dir"], logs)
+
+    def test_check_log_dir_tells_apart_missing_and_wrong_folders(self):
+        empty = os.path.join(self.root, "empty")
+        os.makedirs(empty)
+        self.assertEqual(self.planner.check_log_dir(empty), {"ok": False, "sessions": 0, "exists": True})
+        self.assertEqual(self.planner.check_log_dir(os.path.join(self.root, "gone")), {"ok": False, "sessions": 0, "exists": False})
+
+    def test_state_lists_the_log_folders_found_on_this_pc(self):
+        found = [{"path": "X:\\Games\\Escape from Tarkov\\Logs", "sessions": 3, "newest": 1_700_000_000.0}]
+        self.planner._detected = (time.time(), found)
+        state = self.planner.state()
+        self.assertEqual(state["detected_log_dir"], found[0]["path"])
+        self.assertEqual((state["detected_log_dirs"][0]["sessions"], bool(state["detected_log_dirs"][0]["newest_text"])), (3, True))
+
+    def test_first_found_log_folder_is_remembered_when_none_is_configured(self):
+        self.planner.setup({"pmc_level": 42, "faction": "BEAR", "mode": "pve", "log_dir": ""})
+        found = [{"path": self.logs, "sessions": 1, "newest": 1.0}]
+        self.planner._detected = (time.time(), found)
+        self.assertEqual(self.planner.log_dir(), self.logs)
+        self.assertEqual(self.planner.config()["log_dir"], self.logs)
+
+    def test_failed_download_becomes_a_clear_message_and_keeps_the_data(self):
+        before = self.planner.catalog()
+        with mock.patch.object(service.tarkovdata, "update", side_effect=service.net.DownloadError("json.tarkov.dev answered HTTP 502 Bad Gateway.")):
+            with self.assertRaises(service.SetupError) as caught:
+                self.planner.update_data()
+        self.assertIn("502", str(caught.exception))
+        self.assertIs(self.planner.catalog(), before)  # nothing was thrown away
+
+    def test_map_image_problem_is_a_warning_not_a_failure(self):
+        def fake_update(path, mode, lang, progress, maps_dir):
+            progress("  Map images could not be loaded: boom")
+            return {"tasks": {}, "maps": {}, "items": {}}
+        with mock.patch.object(service.tarkovdata, "update", side_effect=fake_update):
+            result = self.planner.update_data()
+        self.assertEqual(result["quests"], 0)
+        self.assertIn("could not be loaded", result["warning"])
 
     def test_version_label(self):
         self.assertEqual(self.planner.version(), "dev")  # no VERSION file in the test root
@@ -375,6 +422,14 @@ class ServerTests(Base):
         self.assertTrue(json.loads(data)["filename"].endswith(".html"))
         self.assertEqual(self.request("POST", "/api/route", {"map": "gibtsnicht", "quests": []}, headers)[0], 404)
         self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # without the header
+
+    def test_update_failure_reaches_the_browser_as_a_readable_message(self):
+        headers = {"X-Planner": "1"}
+        error = service.net.DownloadError("json.tarkov.dev answered HTTP 502 Bad Gateway. Try again in a minute.")
+        with mock.patch.object(service.tarkovdata, "update", side_effect=error):
+            status, data = self.request("POST", "/api/update-data", {}, headers)
+        self.assertEqual(status, 400)
+        self.assertIn("502 Bad Gateway", json.loads(data)["error"])
 
     def test_anywhere_and_override_many_endpoints(self):
         headers = {"X-Planner": "1"}

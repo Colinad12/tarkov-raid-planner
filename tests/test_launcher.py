@@ -15,12 +15,12 @@ class StartBat(unittest.TestCase):
 
     def test_no_parenthesis_blocks(self):
         for number, line in enumerate(self.lines, 1):
-            self.assertFalse(re.search(r"\(\s*$", line), f"Zeile {number}: Klammerblock '{line}'")
+            self.assertFalse(re.search(r"\(\s*$", line), f"Line {number}: parenthesis block '{line}'")
 
     def test_no_parentheses_in_echo_text(self):
         for number, line in enumerate(self.lines, 1):
             if line.lower().startswith("echo "):
-                self.assertNotRegex(line, r"[()]", f"Zeile {number}: {line}")
+                self.assertNotRegex(line, r"[()]", f"Line {number}: {line}")
 
     def test_uses_crlf_and_no_bom(self):
         self.assertIn(b"\r\n", self.raw)

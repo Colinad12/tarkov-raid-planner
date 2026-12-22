@@ -28,8 +28,11 @@ If it finds none it asks whether it may download a portable Python (about 11 MB)
 
 A setup window asks for:
 
-- **Tarkov log folder.** It is searched automatically, usually `...\Battlestate Games\Escape from Tarkov\Logs`.
-  If it is not found, paste the path of your `Logs` folder (the one that contains folders like `log_2025.03.14_20-15-30_...`).
+- **Tarkov log folder.** The planner finds it by itself: it asks Windows and Steam where the game is installed (including
+  other Steam libraries and other drives) and recognises the log folder by its content (sub folders named `log_YYYY.MM.DD_...`).
+  Works for the launcher and for the Steam version. Everything it finds is listed in the setup window, click one to use it.
+  If nothing is found, paste the game folder or its `Logs` folder. In Steam: right-click Escape from Tarkov >
+  Manage > Browse local files.
 - **PMC level**, **faction** (USEC or BEAR) and **game mode** (PvE or PvP).
 
 You can change all of it later under **Settings**.
@@ -82,8 +85,13 @@ show prerequisites (and mark them all as done), wiki link.
 - **The window closes at once:** open a Command Prompt in the folder and type `start.bat`. The error stays visible.
 - **"Port in use":** the planner moves to the next free port and prints the address it uses.
 - **Blank page:** press Ctrl+F5. If it stays blank, make sure you opened the address from the black window.
-- **No log folder found:** paste the path in Settings. Check that it contains `log_...` folders with
-  `push-notifications_000.log` files.
+- **No log folder found:** paste the game folder (or its `Logs` folder) in Settings. Check that it contains `log_...`
+  folders with `push-notifications_000.log` files. Start the game once if there are none yet.
+- **"502 Bad Gateway" or "Update failed":** the planner retries a download three times and then names the server that
+  failed. If it says the server answered 502, that server (tarkov.dev, GitHub or assets.tarkov.dev) has a short outage:
+  try again in a few minutes, your existing data is kept. If your *browser* shows a 502 page instead of the planner, a VPN,
+  proxy or antivirus is intercepting the connection to `127.0.0.1`: switch it off or add `127.0.0.1` and `localhost`
+  to its exceptions. If the black window printed a line starting with `Error while handling`, send that line along.
 - **Map picture missing:** click **Update data** once (needs internet). The Lab, Labyrinth and Icebreaker have no
   picture on tarkov.dev and show a coordinate grid instead.
 - **Quests look wrong after a patch:** click **Update data**. Brand-new quests can be missing from the data for a few days.

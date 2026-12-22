@@ -10,10 +10,10 @@ import gzip
 import json
 import os
 import time
-import urllib.request
+
+from . import net
 
 BASE = "https://json.tarkov.dev"
-USER_AGENT = "tarkov-raid-planner (local personal tool)"
 DATASETS = ("tasks", "maps", "items", "traders")
 
 # Lists with more entries (e.g. "any item", sellItem with 3500 items) are not stored.
@@ -24,14 +24,15 @@ _OBJECTIVE_DROP = {"zones", "possibleLocations"}
 
 
 def fetch(path):
-    """Downloads a JSON file (gzip) and returns (data, Last-Modified)."""
-    request = urllib.request.Request(BASE + path, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(request, timeout=180) as response:
-        body = response.read()
-        if response.headers.get("Content-Encoding") == "gzip":
-            body = gzip.decompress(body)
+    """Downloads a JSON file (gzip, with retries) and returns (data, Last-Modified). Raises net.DownloadError."""
+    body, headers = net.get(BASE + path, {"Accept-Encoding": "gzip"}, timeout=180)
+    if headers.get("Content-Encoding") == "gzip":
+        body = gzip.decompress(body)
+    try:
         payload = json.loads(body)
-        return payload.get("data", payload), response.headers.get("Last-Modified")
+    except ValueError:
+        raise net.DownloadError(f"{BASE + path} did not return JSON. A proxy or captive portal may be in the way.")
+    return payload.get("data", payload), headers.get("Last-Modified")
 
 
 def fetch_all(mode, lang, progress=print):

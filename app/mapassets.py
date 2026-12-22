@@ -1,17 +1,17 @@
 """Downloads map images (SVG) and map metadata for the display. After that everything runs offline.
 
 BREAKS ON PATCHES FIRST: source and format of maps.json at tarkov.dev (see geo.py).
-Bilder: the-hideout/tarkov-dev-svg-maps, CC BY-NC-SA 4.0 (Namensnennung in data/maps/ATTRIBUTION.txt).
-Metadaten (Bounds, Transformation, Drehung): the-hideout/tarkov-dev, MIT-Lizenz.
+Images: the-hideout/tarkov-dev-svg-maps, CC BY-NC-SA 4.0 (attribution in data/maps/ATTRIBUTION.txt).
+Metadata (bounds, transform, rotation): the-hideout/tarkov-dev, MIT license.
 Only the ground level of each map is shown, the other floors are hidden.
 """
 import json
 import os
-import urllib.request
 import xml.etree.ElementTree as ET
 
+from . import net
+
 MAPS_JSON_URL = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json"
-USER_AGENT = "tarkov-raid-planner (local personal tool)"
 SVG_NS = "http://www.w3.org/2000/svg"
 
 ATTRIBUTION = """Map images and map metadata
@@ -31,9 +31,7 @@ Game data: https://tarkov.dev. Escape from Tarkov is a trademark of Battlestate 
 
 
 def _get(url):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return response.read()
+    return net.get(url)[0]  # with retries, raises net.DownloadError
 
 
 def process_svg(text, base_layer):
