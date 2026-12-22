@@ -137,22 +137,55 @@ class ServiceTests(Base):
 
         self.planner.set_override("b", "ready")
         before = profile_text()
-        future = int(time.time()) + 1000  # Abgabe, nachdem "Ziel erfÃ¼llt" markiert wurde
+        future = int(time.time()) + 1000  # hand-in that happens after "objectives done" was marked
         with open(self.push, "a", encoding="utf-8") as handle:
             handle.write(chat("2025-03-13 20:05:00.000", 12, "b", "successMessageText", future))
         self.assertEqual(self.ids(self.planner.map_view("customs")["active"]), [])
-        self.assertEqual(profile_text(), before)  # Override bleibt gespeichert, der Abgleich Ã¤ndert ihn nie
+        self.assertEqual(profile_text(), before)  # the override stays saved, the sync never changes it
 
     def test_predecessors_only_on_request_and_bulk_mark(self):
         view = self.planner.map_view("customs")
         self.assertNotIn("predecessors", view)
         info = self.planner.predecessors("c")
         self.assertEqual(self.ids(info["predecessors"]), ["a", "b"])
-        self.planner.set_override("a", "active")  # eigener Override bleibt bei der Sammel-Markierung unberÃ¼hrt
+        self.planner.set_override("a", "active")  # an own override is left alone by the bulk mark
         self.assertEqual(self.planner.mark_predecessors("c"), 1)
         self.assertEqual(self.planner.predecessors("c")["bulk_marked"], 1)
         self.planner.unmark_predecessors("c")
         self.assertEqual(self.planner.predecessors("c")["bulk_marked"], 0)
+
+    def test_any_location_flag_moves_quest_to_the_free_list(self):
+        before = self.planner.map_view("customs")
+        self.assertIn("route1", self.ids(before["available"]))
+        self.planner.set_anywhere("route1", True)
+        after = self.planner.map_view("customs")
+        self.assertNotIn("route1", self.ids(after["available"]))  # not listed twice
+        row = next(q for q in after["anywhere_available"] if q["id"] == "route1")
+        self.assertEqual(row["any_location"], "manual")
+        auto = next(q for q in after["anywhere_available"] if q["id"] == "anywhere")
+        self.assertEqual(auto["any_location"], "auto")  # tied to no map by the data itself
+        self.planner.set_anywhere("route1", False)
+        self.assertIn("route1", self.ids(self.planner.map_view("customs")["available"]))
+        self.assertTrue(all(q["any_location"] is None for q in self.planner.map_view("customs")["available"]))
+
+    def test_any_location_flag_keeps_objectives_that_name_other_maps(self):
+        catalog = self.planner.catalog()
+        other_objective = {**objective("findItem"), "id": "elsewhere", "maps": ["gz-high"], "items": ["i1"], "foundInRaid": True,
+                           "description": "Find it on Ground Zero"}
+        catalog.tasks["route1"]["objectives"].append(other_objective)
+        catalog._groups["route1"] = catalog._task_groups(catalog.tasks["route1"])
+        self.assertEqual(self.planner.route_view("customs", ["route1"])["unplaced"][-1]["text"], "Extrahiere")  # other map hidden
+        self.planner.set_anywhere("route1", True)
+        texts = [g["text"] for g in self.planner.route_view("customs", ["route1"])["unplaced"]]
+        self.assertIn("Find it on Ground Zero", texts)
+
+    def test_mark_all_done_and_invalid_input(self):
+        self.assertEqual(self.planner.set_overrides(["pack", "route1", "nope"], "done"), 2)  # unknown ids are ignored
+        view = self.planner.map_view("customs")
+        self.assertEqual(self.ids(view["available"]), [])
+        self.assertEqual(view["hidden"]["done"], 3)  # a (inferred), pack and route1
+        with self.assertRaises(ValueError):
+            self.planner.set_overrides(["pack"], "kaputt")
 
     def test_unknown_quest_raises(self):
         with self.assertRaises(service.SetupError):
@@ -163,7 +196,7 @@ class ServiceTests(Base):
         self.assertEqual([q["id"] for q in plan["quests"]], ["pack", "anywhere"])
         self.assertEqual(plan["quests"][0]["needs"]["bring"][0]["count"], 2)
         self.assertEqual(plan["quests"][1]["needs"]["handin"][0]["label"], "Marker")
-        self.assertEqual([(r["section"], r["count"]) for r in plan["packing"]], [("bring", 2)])  # HÃ¤ndler-Abgabe nicht gepackt
+        self.assertEqual([(r["section"], r["count"]) for r in plan["packing"]], [("bring", 2)])  # trader hand-ins are not packed
         self.assertIsNone(self.planner.plan("gibtsnicht", []))
 
     def test_route_orders_nearest_first_and_projects_to_image(self):
@@ -176,8 +209,8 @@ class ServiceTests(Base):
 
     def test_route_with_spawn_and_extract(self):
         areas = {a["label"]: a for a in self.planner.route_view("customs", ["route1"])["spawn_areas"]}
-        self.assertEqual(areas["Links"]["count"], 2)
-        route = self.planner.route_view("customs", ["route1"], spawn_key=areas["Links"]["key"], extract_id="e1")
+        self.assertEqual(areas["Left"]["count"], 2)
+        route = self.planner.route_view("customs", ["route1"], spawn_key=areas["Left"]["key"], extract_id="e1")
         self.assertEqual([s["text"] for s in route["stops"]], ["Ort near", "Ort far"])
         self.assertEqual(route["extract"], "e1")
         self.assertGreater(route["length_m"], 80)
@@ -188,9 +221,9 @@ class ServiceTests(Base):
         self.assertNotIn("Scav-Loch", extracts)  # Scav-Extracts sind für PMCs nicht wählbar
         self.assertEqual(extracts["Tor"]["required_by"], ["Quest route1"])
         self.assertEqual(route["extract"], "e1")  # genau ein Pflicht-Extract wird vorgeschlagen
-        self.assertIn("Schalter nötig: Schalter (weißer Marker auf der Karte)", extracts["Bezahlt"]["conditions"])  # roher Name
-        self.assertTrue(any("Leuchtfackel nötig" in c for c in extracts["Fackel-Ausgang"]["conditions"]))
-        self.assertIn("Abgabe nötig: 3× Marker", extracts["Bezahlt"]["conditions"])
+        self.assertIn("Switch needed: Switch (white marker on the map)", extracts["Bezahlt"]["conditions"])  # raw name
+        self.assertTrue(any("Flare needed" in c for c in extracts["Fackel-Ausgang"]["conditions"]))
+        self.assertIn("Hand-in needed: 3× Marker", extracts["Bezahlt"]["conditions"])
         self.assertEqual(len(extracts["Bezahlt"]["switch_points"]), 1)
         self.assertEqual(extracts["Tor"]["conditions"], [])
         self.assertEqual(self.planner.route_view("customs", ["route1"], extract_id="")["extract"], None)  # bewusst keiner
@@ -214,7 +247,7 @@ class ServiceTests(Base):
             extract["switches"] = ["s1"]  # wie auf Customs: derselbe Schalter an allen Extracts
         extracts = {e["label"]: e for e in self.planner.route_view("customs", ["route1"])["extracts"]}
         self.assertFalse(extracts["Tor"]["warn"])
-        self.assertTrue(extracts["Tor"]["conditions"][0].startswith("Schalter laut Daten"))
+        self.assertTrue(extracts["Tor"]["conditions"][0].startswith("Switch per data"))
         self.assertTrue(extracts["Bezahlt"]["warn"])  # die Bezahlung bleibt eine harte Bedingung
         self.assertTrue(extracts["Fackel-Ausgang"]["warn"])  # ebenso die Leuchtfackel
 
@@ -238,7 +271,7 @@ class ServiceTests(Base):
     def test_export_writes_file_and_returns_html(self):
         filename, document = self.planner.export_html("customs", ["route1", "pack"], order=["route1:far", "route1:near"])
         self.assertTrue(os.path.isfile(os.path.join(self.root, "export", filename)))
-        self.assertIn("Raid-Plan · Customs", document)
+        self.assertIn("Raid plan · Customs", document)
         self.assertLess(document.index("Ort far"), document.index("Ort near"))
         self.assertNotIn("<script", document)
 
@@ -278,12 +311,12 @@ class ServerTests(Base):
         self.assertEqual([q["id"] for q in json.loads(data)["active"]], ["b"])
         status, data = self.request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Raid-Planer", data)
+        self.assertIn(b"Raid Planner", data)
         status, _ = self.request("POST", "/api/override", {"quest": "a", "state": "done"}, {"X-Planner": "1"})
         self.assertEqual(status, 200)
 
     def test_static_files_use_fixed_content_types(self):
-        # UnabhÃ¤ngig von der Windows-Registry, sonst blockt nosniff das Skript auf manchen PCs.
+        # Independent of the Windows registry, otherwise nosniff blocks the script on some PCs.
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         for path, expected in (("/app.js", "text/javascript"), ("/style.css", "text/css"), ("/", "text/html")):
             conn.request("GET", path)
@@ -311,6 +344,17 @@ class ServerTests(Base):
         self.assertEqual(self.request("POST", "/api/route", {"map": "gibtsnicht", "quests": []}, headers)[0], 404)
         self.assertEqual(self.request("POST", "/api/route", {"map": "customs", "quests": ["route1"]})[0], 403)  # ohne Header
 
+    def test_anywhere_and_override_many_endpoints(self):
+        headers = {"X-Planner": "1"}
+        self.assertEqual(self.request("POST", "/api/anywhere", {"quest": "route1", "value": True}, headers)[0], 200)
+        status, data = self.request("GET", "/api/map/customs")
+        self.assertEqual([q["id"] for q in json.loads(data)["anywhere_available"] if q["any_location"] == "manual"], ["route1"])
+        status, data = self.request("POST", "/api/override-many", {"quests": ["pack"], "state": "done"}, headers)
+        self.assertEqual((status, json.loads(data)["marked"]), (200, 1))
+        self.assertEqual(self.request("POST", "/api/override-many", {"quests": ["pack"], "state": "kaputt"}, headers)[0], 400)
+        self.assertEqual(self.request("POST", "/api/anywhere", {"quest": "nope", "value": True}, headers)[0], 400)
+        self.assertEqual(self.request("POST", "/api/anywhere", {"quest": "route1", "value": True})[0], 403)  # no header
+
     def test_foreign_host_is_rejected(self):
         status, _ = self.request("GET", "/api/state", headers={"Host": "evil.example.com"})
         self.assertEqual(status, 403)
@@ -328,7 +372,7 @@ class ServerTests(Base):
     def test_bad_input_gives_clean_errors(self):
         status, data = self.request("POST", "/api/setup", {"pmc_level": "abc", "faction": "USEC"}, {"X-Planner": "1"})
         self.assertEqual(status, 400)
-        self.assertIn("Level", json.loads(data)["error"])
+        self.assertIn("PMC level", json.loads(data)["error"])
         self.assertEqual(self.request("POST", "/api/override", {"quest": "nope", "state": "done"}, {"X-Planner": "1"})[0], 400)
         self.assertEqual(self.request("GET", "/api/map/gibtsnicht")[0], 404)
 

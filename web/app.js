@@ -23,7 +23,7 @@ async function api(path, body) {
   };
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Fehler " + response.status);
+  if (!response.ok) throw new Error(data.error || "Error " + response.status);
   return data;
 }
 
@@ -34,12 +34,12 @@ const store = {
 };
 
 const SECTION_TITLES = {
-  keys: "Schlüssel", bring: "Mitbringen", find: "Im Raid finden",
-  handin: "Besorgen & abgeben (kein Raid nötig)", notes: "Waffen & Ausrüstung",
+  keys: "Keys", bring: "Bring", find: "Find in raid",
+  handin: "Obtain & hand in (no raid needed)", notes: "Weapons & gear",
 };
 const HIDDEN_LABELS = {
-  locked: "Vorgänger fehlen", done: "erledigt", level: "Level zu niedrig", blocked: "durch andere Quest blockiert",
-  other_faction: "andere Fraktion", failed: "fehlgeschlagen",
+  locked: "prerequisites missing", done: "done", level: "level too low", blocked: "blocked by another quest",
+  other_faction: "other faction", failed: "failed",
 };
 
 const app = {
@@ -78,12 +78,12 @@ function renderBanner() {
   banner.replaceChildren();
   const { has_data, data, config } = app.state;
   if (!has_data) {
-    banner.append(h("span", {}, "Es sind noch keine Spieldaten vorhanden. Sie werden einmalig von tarkov.dev geladen (ca. 1 MB, danach läuft alles offline)."),
-      h("button", { class: "primary", onclick: updateData }, "Jetzt herunterladen"));
+    banner.append(h("span", {}, "No game data yet. It is downloaded once from tarkov.dev (about 1 MB), after that everything runs offline."),
+      h("button", { class: "primary", onclick: updateData }, "Download now"));
     banner.hidden = false;
   } else if (data.mode !== config.mode) {
-    banner.append(h("span", {}, `Die Spieldaten sind für ${data.mode.toUpperCase()}, du spielst ${config.mode.toUpperCase()}.`),
-      h("button", { class: "primary", onclick: updateData }, "Daten aktualisieren"));
+    banner.append(h("span", {}, `The game data is for ${data.mode.toUpperCase()}, but you play ${config.mode.toUpperCase()}.`),
+      h("button", { class: "primary", onclick: updateData }, "Update data"));
     banner.hidden = false;
   } else {
     banner.hidden = true;
@@ -110,7 +110,7 @@ async function loadMap(key) {
   app.mapKey = key;
   store.set("lastMap", key);
   markCurrentMap();
-  $("quests").replaceChildren(h("p", { class: "muted" }, "Gleiche mit dem Missions-Log ab …"));
+  $("quests").replaceChildren(h("p", { class: "muted" }, "Syncing with the quest log …"));
   try {
     app.view = await api("/api/map/" + encodeURIComponent(key));
   } catch (error) {
@@ -118,12 +118,12 @@ async function loadMap(key) {
     return;
   }
   const log = app.view.log;
-  $("log-stand").textContent = log.found ? `Log-Stand: ${log.stand_text || "–"} (${log.ms} ms)` : "Log-Stand: kein Logordner gefunden";
+  $("log-stand").textContent = log.found ? `Log status: ${log.stand_text || "–"} (${log.ms} ms)` : "Log status: no log folder found";
   const known = new Set([...app.view.active, ...app.view.available, ...app.view.anywhere_active, ...app.view.anywhere_available].map((q) => q.id));
   app.selected = new Set(store.get("sel:" + key, []).filter((id) => known.has(id)));
   const saved = store.get("route:" + key, {});
   app.spawn = saved.spawn || null;
-  app.extract = saved.extract ?? null; // "" heißt bewusst kein Extract, null heißt noch nicht gewählt
+  app.extract = saved.extract ?? null; // "" means deliberately no extract, null means not chosen yet
   renderQuests();
   await refreshRight();
 }
@@ -138,32 +138,39 @@ async function refreshRight() {
 
 function renderQuests() {
   const view = app.view;
-  $("quests-title").textContent = "Missionen · " + view.map.name;
+  $("quests-title").textContent = "Quests · " + view.map.name;
   const root = $("quests");
-  // Leiste oben in der Liste: bleibt beim Scrollen sichtbar und startet die Route
+  // Bar at the top of the list: stays visible while scrolling and starts the route
   const nodes = [h("div", { class: "selbar" },
-    h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} Mission(en) gewählt` : "Noch nichts gewählt"),
-    h("button", { class: "primary", disabled: !app.selected.size, onclick: startRoute, title: "Große Karte mit Route öffnen" }, "Route starten ▶"))];
-  if (!view.level_known) nodes.push(h("p", { class: "muted small" }, "PMC-Level unbekannt, der Level-Filter ist aus (Einstellungen)."));
+    h("span", { class: app.selected.size ? "" : "muted" }, app.selected.size ? `${app.selected.size} selected` : "Nothing selected"),
+    h("button", { class: "primary", disabled: !app.selected.size, onclick: startRoute, title: "Open the large map with the route" }, "Start route ▶"))];
+  if (!view.level_known) nodes.push(h("p", { class: "muted small" }, "PMC level unknown, the level filter is off (see Settings)."));
 
   const safeActive = view.active.filter(isSafeActive);
-  nodes.push(sectionHead(`Aktiv angenommen (${view.active.length})`,
-    h("button", { class: "small", disabled: safeActive.length === 0, title: "Wählt alle sicher aktiven Missionen (aus Log oder manuell), ohne „Ziel erfüllt“ und ohne abgeleitete",
-      onclick: () => { safeActive.forEach((q) => app.selected.add(q.id)); selectionChanged(); } }, "Alle aktiven wählen")));
-  nodes.push(...questList(view.active, "Keine aktiven Missionen auf dieser Karte."));
+  nodes.push(sectionHead(`Active (${view.active.length})`,
+    h("button", { class: "small", disabled: safeActive.length === 0,
+      title: "Selects all surely active quests (from the log or set manually), without \"objectives done\" and without guessed ones",
+      onclick: () => { safeActive.forEach((q) => app.selected.add(q.id)); selectionChanged(); } }, "Select all active")));
+  nodes.push(...questList(view.active, "No active quests on this map."));
 
-  nodes.push(sectionHead(`Wäre verfügbar (${view.available.length})`));
-  nodes.push(h("p", { class: "muted small" }, "Berechnet aus Vorgängern und Level. Das Log kennt keine älteren Quests, die Liste ist ein Vorschlag."));
-  nodes.push(...questList(view.available, "Nichts verfügbar."));
+  nodes.push(sectionHead(`Available, not accepted (${view.available.length})`,
+    h("button", { class: "small", disabled: !view.available.length, onclick: markAllDone,
+      title: "Marks every quest in this list as done" }, "Mark all done")));
+  nodes.push(h("p", { class: "muted small" },
+    "Prerequisites are done and your level fits, but the log has no \"accepted\" event for these quests. "
+    + "They are either new quests or quests you finished before the oldest log file. The log cannot tell which. "
+    + "Click Done on the ones you have finished and they disappear from this list."));
+  nodes.push(...questList(view.available, "Nothing available."));
 
   const anywhere = view.anywhere_active.length + view.anywhere_available.length;
   if (anywhere) {
-    nodes.push(h("details", { class: "group" }, h("summary", {}, `Ohne feste Karte (${anywhere})`),
+    nodes.push(h("details", { class: "group" }, h("summary", {}, `Any location (${anywhere})`),
+      h("p", { class: "muted small" }, "Quests that are not tied to one map. Any quest can be marked as \"any location\" in its ⋯ menu; it then shows up here on every map."),
       ...questList([...view.anywhere_active, ...view.anywhere_available], "")));
   }
   const hidden = Object.entries(view.hidden).filter(([, n]) => n > 0);
-  if (hidden.length) nodes.push(h("p", { class: "hidden-note" }, "Ausgeblendet: " + hidden.map(([k, n]) => `${n}× ${HIDDEN_LABELS[k] || k}`).join(", ")));
-  if (view.unknown_quests.length) nodes.push(h("p", { class: "hidden-note" }, `${view.unknown_quests.length} Quest(s) aus dem Log sind in den Spieldaten unbekannt (z. B. brandneu). Sie werden nicht angezeigt.`));
+  if (hidden.length) nodes.push(h("p", { class: "hidden-note" }, "Hidden: " + hidden.map(([k, n]) => `${n}× ${HIDDEN_LABELS[k] || k}`).join(", ")));
+  if (view.unknown_quests.length) nodes.push(h("p", { class: "hidden-note" }, `${view.unknown_quests.length} quest(s) from the log are unknown in the game data (e.g. brand new). They are not shown.`));
   root.replaceChildren(...nodes);
 }
 
@@ -173,19 +180,37 @@ function questList(quests, emptyText) {
   return quests.length ? quests.map(questCard) : (emptyText ? [h("p", { class: "muted small" }, emptyText)] : []);
 }
 
+async function markAllDone() {
+  const ids = app.view.available.map((q) => q.id);
+  if (!ids.length) return;
+  if (!confirm(`Mark all ${ids.length} listed quests as done?\n\nOnly do this if you have already finished them. You can undo single quests with ⋯ > Reset.`)) return;
+  await api("/api/override-many", { quests: ids, state: "done" });
+  await loadMap(app.mapKey);
+}
+
+// One click on a quest action: send it to the server, then reload the list.
+function quickAction(label, path, body, title) {
+  return h("button", { class: "small", title: title || "", onclick: async () => { await api(path, body); await loadMap(app.mapKey); } }, label);
+}
+
 function questCard(q) {
   const badges = [];
-  if (q.ready) badges.push(h("span", { class: "badge ready" }, "Ziel erfüllt"));
-  if (q.source === "override") badges.push(h("span", { class: "badge manual" }, "manuell"));
-  if (q.source === "inferred") badges.push(h("span", { class: "badge guess", title: "Aus einer Folgequest abgeleitet" }, "vermutlich angenommen"));
-  if (q.trader_hint) badges.push(h("span", { class: "badge", title: "Händlerstufe nötig, wird nicht geprüft" }, "Händlerstufe"));
+  if (q.ready) badges.push(h("span", { class: "badge ready" }, "Objectives done"));
+  if (q.source === "override") badges.push(h("span", { class: "badge manual" }, "manual"));
+  if (q.source === "inferred") badges.push(h("span", { class: "badge guess", title: "Derived from a follow-up quest" }, "probably accepted"));
+  if (q.any_location === "manual") badges.push(h("span", { class: "badge manual", title: "You marked this quest as any location" }, "any location"));
+  if (q.trader_hint) badges.push(h("span", { class: "badge", title: "Trader level required, not checked" }, "Trader level"));
 
   const checkbox = h("input", { type: "checkbox", "aria-label": q.name, checked: app.selected.has(q.id),
     onchange: (e) => { e.target.checked ? app.selected.add(q.id) : app.selected.delete(q.id); selectionChanged(); } });
+  const setState = (label, state, title) => quickAction(label, "/api/override", { quest: q.id, state }, title);
   const actions = h("div", { class: "quest-actions", hidden: true },
-    actionButton("Erledigt", q, "done"), actionButton("Aktiv", q, "active"), actionButton("Ziel erfüllt", q, "ready"),
-    q.override ? actionButton("Zurücksetzen (Log gilt)", q, "clear") : null,
-    q.has_preds ? h("button", { class: "small", onclick: () => togglePreds(q.id) }, "Vorgänger anzeigen") : null,
+    setState("Done", "done"), setState("Active", "active"), setState("Objectives done", "ready", "All objectives finished, only the hand-in is left"),
+    q.override ? setState("Reset (log decides)", "clear") : null,
+    q.any_location === "manual" ? quickAction("Remove any-location mark", "/api/anywhere", { quest: q.id, value: false }) : null,
+    q.any_location === null ? quickAction("Mark as any location", "/api/anywhere", { quest: q.id, value: true },
+      "Show this quest on every map and count all its objectives") : null,
+    q.has_preds ? h("button", { class: "small", onclick: () => togglePreds(q.id) }, "Show prerequisites") : null,
     q.wiki ? h("a", { href: q.wiki, target: "_blank", rel: "noopener noreferrer" }, "Wiki") : null);
   const preds = h("div", { class: "preds", id: "preds-" + q.id, hidden: !app.openPreds.has(q.id) });
   if (app.openPreds.has(q.id)) fillPreds(q.id, preds);
@@ -194,12 +219,11 @@ function questCard(q) {
     h("div", { class: "quest-row" }, checkbox,
       h("span", { class: "quest-name" }, h("span", { class: "title" }, q.name),
         h("span", { class: "meta" }, q.level > 0 ? `${q.trader} · Lvl ${q.level}` : q.trader)),
-      badges, h("button", { class: "small ghost", "aria-label": "Aktionen", onclick: () => { actions.hidden = !actions.hidden; } }, "⋯")),
+      badges,
+      // In the "available" list the most common action gets its own button: "I already finished this"
+      q.category === "available" ? quickAction("Done", "/api/override", { quest: q.id, state: "done" }, "I already finished this quest") : null,
+      h("button", { class: "small ghost", "aria-label": "Actions", onclick: () => { actions.hidden = !actions.hidden; } }, "⋯")),
     actions, preds);
-}
-
-function actionButton(label, q, state) {
-  return h("button", { class: "small", onclick: async () => { await api("/api/override", { quest: q.id, state }); await loadMap(app.mapKey); } }, label);
 }
 
 // --- Vorgänger (nur auf Wunsch) -----------------------------------------------------------------------------
@@ -213,15 +237,15 @@ async function togglePreds(id) {
 }
 
 async function fillPreds(id, box) {
-  box.replaceChildren(h("span", { class: "muted" }, "Lade Vorgänger …"));
+  box.replaceChildren(h("span", { class: "muted" }, "Loading prerequisites …"));
   const data = await api(`/api/quest/${encodeURIComponent(id)}/predecessors`);
-  const stateText = (p) => ({ active: "angenommen", done: "erledigt", failed: "fehlgeschlagen", available: "verfügbar", locked: "gesperrt" }[p.category] || p.category);
+  const stateText = (p) => ({ active: "accepted", done: "done", failed: "failed", available: "available", locked: "locked" }[p.category] || p.category);
   box.replaceChildren(
-    h("strong", {}, `Vorgänger (${data.predecessors.length})`),
-    h("ul", {}, data.predecessors.map((p) => h("li", {}, `${p.name} – ${stateText(p)}${p.source === "inferred" ? " (abgeleitet)" : p.source === "override" ? " (manuell)" : ""}`))),
+    h("strong", {}, `Prerequisites (${data.predecessors.length})`),
+    h("ul", {}, data.predecessors.map((p) => h("li", {}, `${p.name} – ${stateText(p)}${p.source === "inferred" ? " (derived)" : p.source === "override" ? " (manual)" : ""}`))),
     h("div", { class: "quest-actions" },
-      h("button", { class: "small", onclick: async () => { await api("/api/predecessors/mark", { quest: id }); await loadMap(app.mapKey); } }, "Alle Vorgänger als erledigt markieren"),
-      data.bulk_marked ? h("button", { class: "small", onclick: async () => { await api("/api/predecessors/unmark", { quest: id }); await loadMap(app.mapKey); } }, `Diese Markierungen zurücknehmen (${data.bulk_marked})`) : null));
+      h("button", { class: "small", onclick: async () => { await api("/api/predecessors/mark", { quest: id }); await loadMap(app.mapKey); } }, "Mark all prerequisites as done"),
+      data.bulk_marked ? h("button", { class: "small", onclick: async () => { await api("/api/predecessors/unmark", { quest: id }); await loadMap(app.mapKey); } }, `Undo these marks (${data.bulk_marked})`) : null));
 }
 
 // --- Planung rechts -----------------------------------------------------------------------------------------
@@ -236,7 +260,7 @@ async function loadPlan() {
   const box = $("result");
   if (!app.selected.size) {
     app.plan = null;
-    box.replaceChildren(h("p", { class: "muted" }, "Hake Missionen an, dann erscheinen hier Karte, Route, Items und Packliste."));
+    box.replaceChildren(h("p", { class: "muted" }, "Tick quests to see the map, route, items and packing list here."));
     return;
   }
   try {
@@ -261,7 +285,7 @@ function renderPlan() {
   const packChecked = loadTicks("pack");
   const nodes = [];
   if (plan.access.length) {
-    nodes.push(h("div", { class: "card" }, h("h3", {}, "Kartenzugang"), plan.access.map(needLine)));
+    nodes.push(h("div", { class: "card" }, h("h3", {}, "Map access"), plan.access.map(needLine)));
   }
   for (const quest of plan.quests) {
     const card = h("div", { class: "card" }, h("h3", {}, quest.name));
@@ -273,10 +297,10 @@ function renderPlan() {
       card.append(h("div", { class: "need-title" }, title));
       card.append(...needs.map((n) => section === "notes" && n.text ? h("div", { class: "need" }, n.text) : needLine(n)));
     }
-    if (!any) card.append(h("p", { class: "muted small" }, "Keine Items nötig."));
-    card.append(h("details", {}, h("summary", { class: "muted small" }, "Ziele"),
+    if (!any) card.append(h("p", { class: "muted small" }, "No items needed."));
+    card.append(h("details", {}, h("summary", { class: "muted small" }, "Objectives"),
       h("ul", { class: "objectives" }, quest.objectives.map((o) =>
-        h("li", { class: o.here ? "" : "elsewhere", title: o.here ? "" : "Anderer Ort" }, o.text + (o.optional ? " (optional)" : ""))))));
+        h("li", { class: o.here ? "" : "elsewhere", title: o.here ? "" : "Other location" }, o.text + (o.optional ? " (optional)" : ""))))));
     nodes.push(card);
   }
   const rows = plan.packing.map((row) => {
@@ -292,8 +316,8 @@ function renderPlan() {
         h("span", { class: "count" }, `${row.count}× `), label, row.fir ? h("span", { class: "fir" }, "FiR") : null,
         h("span", { class: "for" }, `${SECTION_TITLES[row.section].split(" (")[0]} · ${row.quests.join(", ")}`))));
   });
-  nodes.push(h("div", { class: "card" }, h("h3", {}, "Packliste"),
-    rows.length ? h("ul", { class: "pack" }, rows) : h("p", { class: "muted small" }, "Für diese Auswahl muss nichts mitgenommen werden.")));
+  nodes.push(h("div", { class: "card" }, h("h3", {}, "Packing list"),
+    rows.length ? h("ul", { class: "pack" }, rows) : h("p", { class: "muted small" }, "Nothing to bring for this selection.")));
   $("result").replaceChildren(...nodes);
 }
 
@@ -326,7 +350,7 @@ function routeSettingsChanged() {
   loadRoute();
 }
 
-// Abgehakte Stops und Packliste gelten nur für den aktuellen Log-Stand: Nach einer neuen Runde beginnen sie leer.
+// Ticked stops and packing list only count for the current log status: after a new raid they start empty.
 function loadTicks(kind) {
   const saved = store.get(`${kind}:${app.mapKey}`, {});
   return new Set(saved.stand === app.view.log.stand ? saved.keys : []);
@@ -357,14 +381,14 @@ function routeParts(r, large) {
   const extract = r.extracts.find((x) => x.id === r.extract);
 
   const spawnSelect = h("select", { onchange: (e) => { app.spawn = e.target.value || null; routeSettingsChanged(); } },
-    h("option", { value: "" }, "automatisch"),
-    r.spawn_areas.map((a) => h("option", { value: a.key, selected: a.key === r.spawn }, `${a.label} (${a.count} Spawns)`)));
+    h("option", { value: "" }, "automatic"),
+    r.spawn_areas.map((a) => h("option", { value: a.key, selected: a.key === r.spawn }, `${a.label} (${a.count} spawns)`)));
   const extractSelect = h("select", { onchange: (e) => { app.extract = e.target.value; routeSettingsChanged(); } },
-    h("option", { value: "" }, "keiner gewählt"),
+    h("option", { value: "" }, "none chosen"),
     r.extracts.map((x) => h("option", { value: x.id, selected: x.id === r.extract }, x.label + (x.warn ? " ⚠" : ""))));
   const controls = h("div", { class: "route-controls" },
-    h("label", {}, "Spawn-Gegend", spawnSelect), h("label", {}, "Extract", extractSelect),
-    app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Reihenfolge neu berechnen") : null);
+    h("label", {}, "Spawn area", spawnSelect), h("label", {}, "Extract", extractSelect),
+    app.order ? h("button", { class: "small", onclick: () => { app.order = null; loadRoute(); } }, "Recalculate order") : null);
 
   const pins = [];
   if (spawn) pins.push(pin(spawn, "spawn", "S", "Spawn: " + spawn.label));
@@ -373,31 +397,31 @@ function routeParts(r, large) {
   }
   if (extract) {
     pins.push(pin(extract, "extract", "E", "Extract: " + extract.label));
-    extract.switch_points.forEach((p) => pins.push(pin(p, "switch", "", "Schalter: " + p.name)));
+    extract.switch_points.forEach((p) => pins.push(pin(p, "switch", "", "Switch: " + p.name)));
   }
   const path = [spawn, ...r.stops.map((s) => s.visit), extract].filter(Boolean);
   const mapBox = h("div", { class: "mapbox", style: `aspect-ratio:${r.geo.aspect}` },
-    r.geo.image ? h("img", { src: r.geo.image, alt: "Karte" }) : h("div", { class: "grid" }), linesOverlay(path), pins);
+    r.geo.image ? h("img", { src: r.geo.image, alt: "Map" }) : h("div", { class: "grid" }), linesOverlay(path), pins);
   const view = h("div", { class: "mapview", style: `--aspect:${r.geo.aspect}` }, mapBox, h("div", { class: "map-tools" },
-    h("button", { class: "small", title: "Vergrößern", onclick: () => zoomBy(mapBox, view, 1.5) }, "+"),
-    h("button", { class: "small", title: "Verkleinern", onclick: () => zoomBy(mapBox, view, 1 / 1.5) }, "−"),
-    h("button", { class: "small", title: "Ansicht zurücksetzen", onclick: () => { app.zoom = { z: 1, x: 0, y: 0 }; applyZoom(mapBox, view); } }, "⟲")));
+    h("button", { class: "small", title: "Zoom in", onclick: () => zoomBy(mapBox, view, 1.5) }, "+"),
+    h("button", { class: "small", title: "Zoom out", onclick: () => zoomBy(mapBox, view, 1 / 1.5) }, "−"),
+    h("button", { class: "small", title: "Reset view", onclick: () => { app.zoom = { z: 1, x: 0, y: 0 }; applyZoom(mapBox, view); } }, "⟲")));
   enableMapGestures(mapBox, view);
   view.refit = () => applyZoom(mapBox, view); // nach dem Einhängen aufrufen, erst dann hat die Karte eine Größe
 
   const info = h("div", { class: "extract-info" });
   if (extract) {
     info.append(h("strong", {}, "Extract: " + extract.label),
-      extract.required_by.length ? h("div", { class: "muted small" }, "Verlangt von: " + extract.required_by.join(", ")) : null,
+      extract.required_by.length ? h("div", { class: "muted small" }, "Required by: " + extract.required_by.join(", ")) : null,
       h("ul", {}, (extract.conditions.length ? extract.conditions
-        : ["Keine besondere Bedingung in den Daten (Flare-Bedingungen sind dort nicht erfasst)"]).map((c) => h("li", {}, c))));
+        : ["No special condition in the data (flare requirements are not recorded there)"]).map((c) => h("li", {}, c))));
   } else {
-    info.append(h("span", { class: "muted" }, "Wähle einen Extract, dann erscheinen hier seine Bedingungen."));
+    info.append(h("span", { class: "muted" }, "Choose an extract to see its conditions here."));
   }
 
   // Stops und Ziele ohne Ort, jeweils mit Häkchen (gelten bis zum nächsten Log-Eintrag)
   const done = loadTicks("stops");
-  const tickBox = (id) => h("input", { type: "checkbox", "aria-label": "Erledigt", checked: done.has(id), onchange: (e) => {
+  const tickBox = (id) => h("input", { type: "checkbox", "aria-label": "Done", checked: done.has(id), onchange: (e) => {
     e.target.checked ? done.add(id) : done.delete(id);
     saveTicks("stops", done);
     e.target.closest("li").classList.toggle("done", e.target.checked);
@@ -425,16 +449,16 @@ function routeParts(r, large) {
     ondrop: (e) => dropStop(e, stop.id),
     onmouseenter: () => highlight(stop.id, true), onmouseleave: () => highlight(stop.id, false),
   },
-  h("span", { class: "handle", title: "Ziehen zum Umsortieren" }, "⋮⋮"),
-  h("span", { class: "num", style: `background:${PALETTE[stop.color]}`, title: large ? "Auf der Karte zeigen" : "",
+  h("span", { class: "handle", title: "Drag to reorder" }, "⋮⋮"),
+  h("span", { class: "num", style: `background:${PALETTE[stop.color]}`, title: large ? "Show on the map" : "",
     onclick: large ? () => focusStop(stop) : null }, stop.n),
   h("label", { class: "txt" }, stop.text + (stop.optional ? " (optional)" : ""), h("span", { class: "q" }, stop.quest_name)),
   tickBox(stop.id))));
   const unplaced = h("ul", { class: "stops" }, r.unplaced.map((goal) => h("li", { class: done.has(goal.id) ? "done" : "" },
-    h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`, title: "Ohne Ort" }, "–"),
+    h("span", { class: "num", style: `background:${PALETTE[goal.color]};opacity:.55`, title: "No location" }, "–"),
     h("label", { class: "txt" }, goal.text + (goal.optional ? " (optional)" : ""), h("span", { class: "q" }, goal.quest_name)),
     tickBox(goal.id))));
-  const summary = `${r.stops.length} Stops · ca. ${r.length_m} m` + (app.order ? " · manuelle Reihenfolge" : " · automatisch (nächster Nachbar)");
+  const summary = `${r.stops.length} stops · about ${r.length_m} m` + (app.order ? " · manual order" : " · automatic (nearest neighbour)");
   return { controls, view, info, list, unplaced, done, summary, hasUnplaced: r.unplaced.length > 0 };
 }
 
@@ -448,20 +472,20 @@ function renderRouteCard() {
   const box = $("route");
   const r = app.route;
   if (!r.geo.available) {
-    box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Karte"),
-      h("p", { class: "muted" }, "Kartendaten fehlen. Sie werden mit „Daten aktualisieren“ geladen (einmalig, ca. 1 MB)."),
-      h("button", { class: "primary", onclick: updateData }, "Kartendaten laden")));
+    box.replaceChildren(h("div", { class: "card" }, h("h3", {}, "Map"),
+      h("p", { class: "muted" }, "Map data is missing. It is loaded with \"Update data\" (once, about 1 MB)."),
+      h("button", { class: "primary", onclick: updateData }, "Load map data")));
     return;
   }
   const p = routeParts(r, false);
   box.replaceChildren(h("div", { class: "card" },
-    h("div", { class: "section-head" }, h("h3", {}, "Karte & Route"),
+    h("div", { class: "section-head" }, h("h3", {}, "Map & route"),
       h("span", { class: "head-actions" },
-        h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Exportieren"),
-        h("button", { class: "primary", onclick: startRoute }, "Route starten ▶"))),
+        h("button", { class: "small", onclick: exportHtml, title: "Standalone HTML file for a second monitor" }, "Export"),
+        h("button", { class: "primary", onclick: startRoute }, "Start route ▶"))),
     p.controls, p.view, p.info, h("div", { class: "muted small" }, p.summary),
-    r.stops.length ? p.list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
-    p.hasUnplaced ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
+    r.stops.length ? p.list : h("p", { class: "muted small" }, "None of the selected goals has a position on this map."),
+    p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (no marker)") : null,
     p.hasUnplaced ? p.unplaced : null));
   p.view.refit();
 }
@@ -471,7 +495,7 @@ async function startRoute() {
   if (!app.selected.size) return;
   if (!app.route) await loadRoute();
   if (!app.route || !app.route.geo.available) {
-    alert("Kartendaten fehlen. Bitte zuerst „Daten aktualisieren“ ausführen.");
+    alert("Map data is missing. Please run \"Update data\" first.");
     return;
   }
   app.mode = "route";
@@ -500,7 +524,7 @@ function packPanel() {
     h("span", { class: "what" + (checked.has(row.key) ? " done" : "") }, h("span", { class: "count" }, `${row.count}× `), row.label,
       row.fir ? h("span", { class: "fir" }, "FiR") : null,
       h("span", { class: "for" }, `${SECTION_TITLES[row.section].split(" (")[0]} · ${row.quests.join(", ")}`)))));
-  return h("details", { class: "rm-pack" }, h("summary", {}, `Packliste (${rows.length})`), h("ul", { class: "pack" }, rows));
+  return h("details", { class: "rm-pack" }, h("summary", {}, `Packing list (${rows.length})`), h("ul", { class: "pack" }, rows));
 }
 
 function renderRouteMode() {
@@ -513,22 +537,22 @@ function renderRouteMode() {
   const updateProgress = (done) => {
     const finished = [...r.stops, ...r.unplaced].filter((s) => done.has(s.id)).length;
     bar.style.width = total ? `${(finished / total) * 100}%` : "0%";
-    count.textContent = `${finished} von ${total} erledigt`;
+    count.textContent = `${finished} of ${total} done`;
   };
   app.onTick = updateProgress;
   updateProgress(p.done);
 
   const side = h("aside", { class: "rm-side" },
     h("div", { class: "rm-head" },
-      h("button", { class: "ghost", onclick: stopRoute, title: "Zurück zur Planung (Esc)" }, "← Planung"),
+      h("button", { class: "ghost", onclick: stopRoute, title: "Back to planning (Esc)" }, "← Planning"),
       h("strong", {}, app.view.map.name), h("span", { class: "spacer" }),
-      h("button", { class: "small", onclick: exportHtml, title: "Eigenständige HTML-Datei für den zweiten Monitor" }, "Exportieren")),
+      h("button", { class: "small", onclick: exportHtml, title: "Standalone HTML file for a second monitor" }, "Export")),
     h("div", { class: "rm-scroll" },
       h("div", { class: "progress" }, h("div", { class: "bar" }, bar), count),
       p.controls, p.info,
       h("div", { class: "muted small" }, p.summary),
-      r.stops.length ? p.list : h("p", { class: "muted small" }, "Keines der gewählten Ziele hat eine Position auf dieser Karte."),
-      p.hasUnplaced ? h("div", { class: "need-title" }, "Ohne festen Ort (kein Marker)") : null,
+      r.stops.length ? p.list : h("p", { class: "muted small" }, "None of the selected goals has a position on this map."),
+      p.hasUnplaced ? h("div", { class: "need-title" }, "No fixed location (no marker)") : null,
       p.hasUnplaced ? p.unplaced : null,
       packPanel()));
   const top = document.querySelector(".topbar").offsetHeight;
@@ -594,7 +618,7 @@ async function exportHtml() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 2000);
   } catch (error) {
-    alert("Export fehlgeschlagen: " + error.message);
+    alert("Export failed: " + error.message);
   }
 }
 
@@ -603,19 +627,19 @@ async function exportHtml() {
 async function updateData() {
   const buttons = [$("btn-update"), ...document.querySelectorAll("#banner button")];
   buttons.forEach((b) => { b.disabled = true; });
-  $("btn-update").textContent = "Lade …";
+  $("btn-update").textContent = "Loading …";
   try {
     const result = await api("/api/update-data", {});
-    $("btn-update").textContent = `Aktualisiert (${result.quests} Quests)`;
+    $("btn-update").textContent = `Updated (${result.quests} quests)`;
     await refreshState();
     await loadMaps();
     if (app.mapKey) await loadMap(app.mapKey);
   } catch (error) {
-    alert("Aktualisieren fehlgeschlagen: " + error.message + "\nPrüfe die Internetverbindung. Vorhandene Daten bleiben erhalten.");
-    $("btn-update").textContent = "Daten aktualisieren";
+    alert("Update failed: " + error.message + "\nCheck your internet connection. Existing data is kept.");
+    $("btn-update").textContent = "Update data";
   } finally {
     buttons.forEach((b) => { b.disabled = false; });
-    setTimeout(() => { $("btn-update").textContent = "Daten aktualisieren"; }, 4000);
+    setTimeout(() => { $("btn-update").textContent = "Update data"; }, 4000);
   }
 }
 
@@ -635,9 +659,9 @@ function openSetup(firstRun) {
 async function checkLogDir() {
   const info = $("f-logdir-info");
   const path = $("f-logdir").value.trim();
-  if (!path) { info.textContent = "Leer lassen, um den Ordner automatisch zu suchen."; return; }
+  if (!path) { info.textContent = "Leave empty to search for the folder automatically."; return; }
   const result = await api("/api/check-log-dir", { path });
-  info.textContent = result.ok ? `Gefunden: ${result.sessions} Log-Dateien mit Quest-Daten.` : "Dieser Ordner existiert nicht.";
+  info.textContent = result.ok ? `Found: ${result.sessions} log files with quest data.` : "This folder does not exist.";
 }
 
 async function saveSetup(event) {
@@ -657,5 +681,5 @@ async function saveSetup(event) {
 }
 
 init().catch((error) => {
-  $("quests").replaceChildren(h("p", { class: "error" }, "Start fehlgeschlagen: " + error.message));
+  $("quests").replaceChildren(h("p", { class: "error" }, "Start failed: " + error.message));
 });

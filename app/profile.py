@@ -19,10 +19,20 @@ def load(path):
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         if isinstance(data.get("overrides"), dict):
+            if not isinstance(data.get("anywhere"), dict):
+                data["anywhere"] = {}
             return data
     except (OSError, ValueError):
         pass
-    return {"overrides": {}}
+    return {"overrides": {}, "anywhere": {}}
+
+
+def set_anywhere(profile, quest_id, flag):
+    """Markiert eine Quest als "Any location": Sie erscheint dann auf jeder Karte und alle ihre Ziele zählen."""
+    if flag:
+        profile.setdefault("anywhere", {})[quest_id] = True
+    else:
+        profile.setdefault("anywhere", {}).pop(quest_id, None)
 
 
 def save(path, profile):

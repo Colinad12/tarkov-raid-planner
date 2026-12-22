@@ -70,8 +70,8 @@ class Route(unittest.TestCase):
     def test_spawn_areas_named_by_position_in_image(self):
         spawns = [{"position": {"x": 10, "z": 90}}, {"position": {"x": 12, "z": 88}}, {"position": {"x": 50, "z": 50}}]
         areas = route.spawn_areas(spawns, geo.MapGeo(meta()).project)
-        self.assertEqual({a["label"]: a["count"] for a in areas}, {"Oben links": 2, "Mitte": 1})
-        self.assertAlmostEqual(next(a for a in areas if a["label"] == "Oben links")["x"], 11)
+        self.assertEqual({a["label"]: a["count"] for a in areas}, {"Top left": 2, "Center": 1})
+        self.assertAlmostEqual(next(a for a in areas if a["label"] == "Top left")["x"], 11)
 
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">'
@@ -130,17 +130,17 @@ class Exporter(unittest.TestCase):
 
     def test_contains_route_extract_and_packing(self):
         page = exporter.render(self.data())
-        for text in ("Raid-Plan · Customs", "Schalter nötig: x", "Packliste", "Marker", "123 m", "Verlangt von: Quest", "Spawn: Links"):
+        for text in ("Raid plan · Customs", "Schalter nötig: x", "Packing list", "Marker", "123 m", "Required by: Quest", "Spawn: Links"):
             self.assertIn(text, page)
         self.assertEqual(page.count("class='pin '"), 1)  # ein Haupt-Pin, der zweite Punkt ist eine Alternative
         self.assertIn("polyline", page)
 
     def test_goals_without_position_are_shown_escaped(self):
         page = exporter.render(self.data())
-        self.assertIn("Ohne festen Ort (kein Marker)", page)
+        self.assertIn("No fixed location (no marker)", page)
         self.assertIn("Töte 5 Scavs", page)
         self.assertIn("Zweite &lt;i&gt;Quest&lt;/i&gt;", page)
-        self.assertNotIn("Ohne festen Ort", exporter.render(self.data(route={"stops": [], "length_m": 0, "unplaced": []})))
+        self.assertNotIn("No fixed location", exporter.render(self.data(route={"stops": [], "length_m": 0, "unplaced": []})))
 
     def test_map_without_image_uses_grid_and_no_extract_is_fine(self):
         page = exporter.render(self.data(image_bytes=None, extract=None, spawn=None))

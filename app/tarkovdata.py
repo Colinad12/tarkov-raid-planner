@@ -37,12 +37,12 @@ def fetch(path):
 def fetch_all(mode, lang, progress=print):
     """Lädt alle Datensätze samt Übersetzungen (gewählte Sprache und Englisch als Rückfall)."""
     raw, stamps = {}, {}
+    # Hauptdatei, gewählte Sprache und Englisch als Rückfall. Ist Englisch gewählt, ist es nur einmal dabei.
+    suffixes = ["", f"_{lang}"] + (["_en"] if lang != "en" else [])
     for name in DATASETS:
-        for suffix in ("", f"_{lang}", "_en"):
-            if suffix == "_en" and lang == "en":
-                continue
+        for suffix in suffixes:
             key = name + suffix
-            progress(f"  lade /{mode}/{key} ...")
+            progress(f"  loading /{mode}/{key} ...")
             raw[key], stamps[key] = fetch(f"/{mode}/{key}")
     return raw, stamps
 
@@ -163,7 +163,7 @@ def update(cache_path, mode, lang, progress=print, maps_dir=None):
             from . import mapassets
             mapassets.update(maps_dir, progress)
         except Exception as error:  # Bilder sind nur Anzeige, die Planung funktioniert auch ohne
-            progress(f"  Kartenbilder konnten nicht geladen werden: {error}")
+            progress(f"  Map images could not be loaded: {error}")
     cache["meta"]["upstream"] = {k: v for k, v in stamps.items() if v}
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     tmp = cache_path + ".tmp"

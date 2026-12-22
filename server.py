@@ -57,7 +57,7 @@ def make_handler(planner):
         def _json_body(self):
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
-                raise ValueError("Anfrage zu groß")
+                raise ValueError("Request too large")
             raw = self.rfile.read(length) if length else b"{}"
             return json.loads(raw or b"{}")
 
@@ -65,30 +65,30 @@ def make_handler(planner):
 
         def do_GET(self):
             if not self._allowed_host():
-                return self._send(403, {"error": "Host nicht erlaubt"})
+                return self._send(403, {"error": "Host not allowed"})
             path = unquote(urlparse(self.path).path)
             try:
                 if path.startswith("/api/"):
                     return self._api_get(path)
                 return self._static(path)
             except Exception:  # keine Details nach außen, die Oberfläche zeigt eine allgemeine Meldung
-                return self._send(500, {"error": "Interner Fehler"})
+                return self._send(500, {"error": "Internal error"})
 
         def do_POST(self):
             if not self._allowed_host():
-                return self._send(403, {"error": "Host nicht erlaubt"})
+                return self._send(403, {"error": "Host not allowed"})
             origin = self.headers.get("Origin")
             if (origin and urlparse(origin).hostname not in ("127.0.0.1", "localhost")) or not self.headers.get(CSRF_HEADER):
-                return self._send(403, {"error": "Anfrage nicht erlaubt"})
+                return self._send(403, {"error": "Request not allowed"})
             path = unquote(urlparse(self.path).path)
             try:
                 return self._api_post(path, self._json_body())
             except service.SetupError as error:
                 return self._send(400, {"error": str(error)})
             except ValueError:
-                return self._send(400, {"error": "Ungültige Anfrage"})
+                return self._send(400, {"error": "Invalid request"})
             except Exception:
-                return self._send(500, {"error": "Interner Fehler"})
+                return self._send(500, {"error": "Internal error"})
 
         def _api_get(self, path):
             parts = path.strip("/").split("/")[1:]
@@ -98,11 +98,11 @@ def make_handler(planner):
                 return self._send(200, planner.maps())
             if len(parts) == 2 and parts[0] == "map":
                 view = planner.map_view(parts[1])
-                return self._send(200, view) if view else self._send(404, {"error": "Karte oder Daten fehlen"})
+                return self._send(200, view) if view else self._send(404, {"error": "Map or data missing"})
             if len(parts) == 3 and parts[0] == "quest" and parts[2] == "predecessors":
                 result = planner.predecessors(parts[1])
-                return self._send(200, result) if result else self._send(404, {"error": "Unbekannte Quest"})
-            return self._send(404, {"error": "Unbekannt"})
+                return self._send(200, result) if result else self._send(404, {"error": "Unknown quest"})
+            return self._send(404, {"error": "Unknown"})
 
         def _api_post(self, path, body):
             if path == "/api/setup":
@@ -113,7 +113,7 @@ def make_handler(planner):
                 return self._send(200, planner.update_data())
             if path == "/api/plan":
                 result = planner.plan(body.get("map"), [q for q in body.get("quests", []) if isinstance(q, str)])
-                return self._send(200, result) if result else self._send(404, {"error": "Karte oder Daten fehlen"})
+                return self._send(200, result) if result else self._send(404, {"error": "Map or data missing"})
             if path in ("/api/route", "/api/export"):
                 args = (body.get("map"), [q for q in body.get("quests", []) if isinstance(q, str)], body.get("spawn"),
                         body.get("extract"), [s for s in body.get("order") or [] if isinstance(s, str)])
@@ -121,7 +121,13 @@ def make_handler(planner):
                     filename, document = planner.export_html(*args)
                     return self._send(200, {"filename": filename, "html": document})
                 result = planner.route_view(*args)
-                return self._send(200, result) if result else self._send(404, {"error": "Karte oder Daten fehlen"})
+                return self._send(200, result) if result else self._send(404, {"error": "Map or data missing"})
+            if path == "/api/override-many":
+                ids = [q for q in body.get("quests", []) if isinstance(q, str)]
+                return self._send(200, {"marked": planner.set_overrides(ids, body.get("state"))})
+            if path == "/api/anywhere":
+                planner.set_anywhere(body.get("quest"), body.get("value"))
+                return self._send(200, {"ok": True})
             if path == "/api/override":
                 planner.set_override(body.get("quest"), body.get("state"))
                 return self._send(200, {"ok": True})
@@ -130,7 +136,7 @@ def make_handler(planner):
             if path == "/api/predecessors/unmark":
                 planner.unmark_predecessors(body.get("quest"))
                 return self._send(200, {"ok": True})
-            return self._send(404, {"error": "Unbekannt"})
+            return self._send(404, {"error": "Unknown"})
 
         def _static(self, path):
             if path in ("", "/"):
@@ -140,7 +146,7 @@ def make_handler(planner):
                 base, path = planner.maps_dir, path[len("/maps"):]
             full = os.path.realpath(os.path.join(base, path.lstrip("/")))
             if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
-                return self._send(404, {"error": "Nicht gefunden"})
+                return self._send(404, {"error": "Not found"})
             with open(full, "rb") as handle:
                 data = handle.read()
             content_type = CONTENT_TYPES.get(os.path.splitext(full)[1].lower(), "application/octet-stream")
@@ -167,13 +173,13 @@ def main():
     args = parser.parse_args()
     server = create_server(service.Planner(ROOT), args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"Raid-Planer läuft auf {url}  (Strg+C beendet)")
+    print(f"Raid Planner running at {url}  (Ctrl+C quits)")
     if not args.no_browser:
         threading.Timer(0.5, webbrowser.open, args=[url]).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Beendet.")
+        print("Stopped.")
 
 
 if __name__ == "__main__":

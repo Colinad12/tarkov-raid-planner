@@ -49,7 +49,7 @@ def spawn_areas(spawns, project):
     spawns: [{"position": {"x", "z"}}]. project(x, z) -> (u, v). Die Zonennamen der Spawns sind GUIDs und taugen nicht
     als Name, deshalb heißen die Gegenden nach ihrer Lage im Bild ("Oben links", "Mitte", ...).
     """
-    names = [["Oben links", "Oben", "Oben rechts"], ["Links", "Mitte", "Rechts"], ["Unten links", "Unten", "Unten rechts"]]
+    names = [["Top left", "Top", "Top right"], ["Left", "Center", "Right"], ["Bottom left", "Bottom", "Bottom right"]]
     cells = {}
     for spawn in spawns:
         x, z = spawn["position"]["x"], spawn["position"]["z"]

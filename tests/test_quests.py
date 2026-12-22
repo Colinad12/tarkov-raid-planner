@@ -155,6 +155,20 @@ class Overrides(unittest.TestCase):
         profile.clear_bulk(data, "c")
         self.assertEqual(set(data["overrides"]), {"a"})
 
+    def test_anywhere_flag_roundtrip_and_default(self):
+        data = {"overrides": {}}
+        profile.set_anywhere(data, "q1", True)
+        self.assertEqual(data["anywhere"], {"q1": True})
+        profile.set_anywhere(data, "q1", False)
+        self.assertEqual(data["anywhere"], {})
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "profile.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"overrides": {}}, handle)  # old profile files have no "anywhere" key
+            self.assertEqual(profile.load(path)["anywhere"], {})
+
     def test_invalid_state_rejected(self):
         with self.assertRaises(ValueError):
             profile.set_override({"overrides": {}}, "a", "kaputt")
@@ -243,7 +257,19 @@ class Needs(unittest.TestCase):
 
     def test_describe_alternatives(self):
         self.assertEqual(needs.describe(self.cat, ["i1"]), "Marker")
-        self.assertIn("eines von 4", needs.describe(self.cat, ["i1", "i2", "i3", "x"], limit=3))
+        self.assertIn("one of 4", needs.describe(self.cat, ["i1", "i2", "i3", "x"], limit=3))
+
+    def test_anywhere_flag_counts_objectives_from_other_maps(self):
+        other = "m-other"
+        self.cat.maps[other] = {"id": other, "normalizedName": "woods", "name": "Woods"}
+        self.cat.group_of[other] = "woods"
+        task_ = task("multi", objectives=[obj("plantItem", [CUSTOMS], items=["i1"]),
+                                          obj("findItem", [other], items=["i3"], foundInRaid=True)])
+        self.cat.tasks["multi"] = task_
+        plain = needs.needs_for_task(self.cat, task_, "customs")
+        flagged = needs.needs_for_task(self.cat, task_, "customs", anywhere=True)
+        self.assertEqual(plain["find"], [])  # the Woods objective is ignored on Customs
+        self.assertEqual([n["alts"] for n in flagged["find"]], [["i3"]])  # but counts once flagged as any location
 
 
 class BuildCache(unittest.TestCase):
@@ -288,6 +314,20 @@ class BuildCache(unittest.TestCase):
         self.assertEqual(cache["traders"]["tr"]["name"], "Händler")
         self.assertEqual(cache["items"]["q9"], {"name": "Quest-Ding", "short": "", "quest": True})
         self.assertNotIn("x1", cache["items"])  # nicht referenziert -> nicht im Cache
+
+    def test_fetch_all_loads_translations_for_english_and_other_languages(self):
+        asked = []
+        original = tarkovdata.fetch
+        tarkovdata.fetch = lambda path: (asked.append(path) or {}, None)
+        try:
+            tarkovdata.fetch_all("pve", "en", progress=lambda _: None)
+            english, asked[:] = list(asked), []
+            tarkovdata.fetch_all("pve", "de", progress=lambda _: None)
+        finally:
+            tarkovdata.fetch = original
+        self.assertIn("/pve/tasks_en", english)  # regression: English was skipped when it was the chosen language
+        self.assertEqual(len([p for p in english if p == "/pve/tasks_en"]), 1)
+        self.assertEqual({"/pve/tasks", "/pve/tasks_de", "/pve/tasks_en"}, {p for p in asked if p.startswith("/pve/tasks")})
 
     def test_map_levels_and_translated_switch_names(self):
         raw = self.raw()

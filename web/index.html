@@ -1,39 +1,39 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Raid-Planer</title>
+  <title>Raid Planner</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>Raid-Planer</h1>
-    <span id="log-stand" class="muted" title="Zeitpunkt der zuletzt gelesenen Logdatei">Log-Stand: –</span>
+    <h1>Raid Planner</h1>
+    <span id="log-stand" class="muted" title="Time of the most recently read log file">Log status: –</span>
     <span class="spacer"></span>
     <span id="player" class="muted"></span>
-    <button id="btn-refresh" class="ghost" title="Log erneut abgleichen">Neu abgleichen</button>
-    <button id="btn-update" class="ghost" title="Spieldaten von tarkov.dev holen">Daten aktualisieren</button>
-    <button id="btn-settings" class="ghost">Einstellungen</button>
+    <button id="btn-refresh" class="ghost" title="Sync with the log again">Re-sync</button>
+    <button id="btn-update" class="ghost" title="Fetch the game data from tarkov.dev">Update data</button>
+    <button id="btn-settings" class="ghost">Settings</button>
   </header>
 
   <div id="banner" class="banner" hidden></div>
 
   <main class="columns">
-    <nav class="col col-maps" aria-label="Karten">
-      <h2>Karte</h2>
+    <nav class="col col-maps" aria-label="Maps">
+      <h2>Map</h2>
       <ul id="maps" class="maps"></ul>
     </nav>
 
-    <section class="col col-quests" aria-label="Missionen">
-      <h2 id="quests-title">Missionen</h2>
-      <div id="quests"><p class="muted">Wähle links eine Karte.</p></div>
+    <section class="col col-quests" aria-label="Quests">
+      <h2 id="quests-title">Quests</h2>
+      <div id="quests"><p class="muted">Choose a map on the left.</p></div>
     </section>
 
-    <section class="col col-result" aria-label="Planung">
-      <h2>Planung</h2>
+    <section class="col col-result" aria-label="Plan">
+      <h2>Plan</h2>
       <div id="route"></div>
-      <div id="result"><p class="muted">Hake Missionen an, dann erscheinen hier Karte, Route, Items und Packliste.</p></div>
+      <div id="result"><p class="muted">Tick quests to see the map, route, items and packing list here.</p></div>
     </section>
   </main>
 
@@ -41,26 +41,26 @@
 
   <dialog id="setup" aria-labelledby="setup-title">
     <form id="setup-form" method="dialog">
-      <h2 id="setup-title">Einrichtung</h2>
-      <label>Tarkov-Logordner
-        <input id="f-logdir" type="text" autocomplete="off" placeholder="z. B. C:\Battlestate Games\Escape from Tarkov\Logs">
+      <h2 id="setup-title">Setup</h2>
+      <label>Tarkov log folder
+        <input id="f-logdir" type="text" autocomplete="off" placeholder="e.g. C:\Battlestate Games\Escape from Tarkov\Logs">
       </label>
       <p id="f-logdir-info" class="muted small"></p>
-      <label>PMC-Level
+      <label>PMC level
         <input id="f-level" type="number" min="1" max="79" required>
       </label>
       <fieldset>
-        <legend>Fraktion</legend>
+        <legend>Faction</legend>
         <label class="inline"><input type="radio" name="faction" value="USEC" required> USEC</label>
         <label class="inline"><input type="radio" name="faction" value="BEAR"> BEAR</label>
       </fieldset>
-      <label>Spielmodus
+      <label>Game mode
         <select id="f-mode"><option value="pve">PvE</option><option value="pvp">PvP</option></select>
       </label>
       <p id="setup-error" class="error" role="alert"></p>
       <div class="actions">
-        <button type="button" id="setup-cancel" class="ghost">Abbrechen</button>
-        <button type="submit" class="primary">Speichern</button>
+        <button type="button" id="setup-cancel" class="ghost">Cancel</button>
+        <button type="submit" class="primary">Save</button>
       </div>
     </form>
   </dialog>

@@ -12,7 +12,7 @@ _FIND_TYPES = {"findItem", "findQuestItem"}
 SECTIONS = ("keys", "bring", "find", "handin", "notes")
 
 
-def needs_for_task(catalog, task, group):
+def needs_for_task(catalog, task, group, anywhere=False):
     """Gibt {"keys", "bring", "find", "handin", "notes"} für eine Quest auf einer Karte zurück.
 
     keys    Schlüssel für die Karte
@@ -26,7 +26,8 @@ def needs_for_task(catalog, task, group):
     for needed in task.get("neededKeys", []):
         if catalog.group_of.get(needed.get("map")) == group:
             needs["keys"].append(_need("key", needed["keys"], 1, task))
-    objectives = [o for o in task["objectives"] if _on_group(catalog, o, group)]
+    # anywhere: Die Quest wurde als "Any location" markiert, dann zählen alle Ziele unabhängig von der Karte.
+    objectives = [o for o in task["objectives"] if anywhere or _on_group(catalog, o, group)]
     found_sets = {frozenset(o["items"]): None for o in task["objectives"] if o["type"] == "findItem" and o.get("items")}
     for objective in objectives:
         kind = objective["type"]
@@ -67,7 +68,7 @@ def map_access(catalog, group):
     for map_id, entry in catalog.maps.items():
         if catalog.group_of[map_id] == group and entry.get("accessKeys"):
             result["keys"].append({"kind": "key", "alts": sorted(entry["accessKeys"]), "count": 1, "fir": False,
-                                   "quest": None, "text": "Zugang zur Karte", "optional": False})
+                                   "quest": None, "text": "Access to the map", "optional": False})
     return result
 
 
@@ -108,6 +109,6 @@ def packing_list(catalog, plan):
 def describe(catalog, alternatives, limit=3):
     """Menschenlesbar: ein Name, "A / B / C" oder "eines von N Items"."""
     if not alternatives:
-        return "(beliebiges Item, siehe Beschreibung)"
+        return "(any item, see description)"
     names = [catalog.items.get(i, {}).get("name", i) for i in alternatives]
-    return " / ".join(names) if len(names) <= limit else f"eines von {len(names)} Items (z. B. {names[0]})"
+    return " / ".join(names) if len(names) <= limit else f"one of {len(names)} items (e.g. {names[0]})"

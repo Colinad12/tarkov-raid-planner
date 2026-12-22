@@ -66,7 +66,7 @@ def update(dest_dir, progress=print):
             info = {key: variant.get(key) for key in ("bounds", "svgBounds", "transform", "coordinateRotation", "svgLayer")}
             info.update(svg=None, viewBox=None)
             if variant.get("svgPath"):
-                progress(f"  lade Karte {entry['normalizedName']} ...")
+                progress(f"  loading map {entry['normalizedName']} ...")
                 svg, view_box = process_svg(_get(variant["svgPath"]).decode("utf-8"), variant.get("svgLayer"))
                 name = entry["normalizedName"] + ".svg"
                 with open(os.path.join(dest_dir, name), "w", encoding="utf-8") as handle:

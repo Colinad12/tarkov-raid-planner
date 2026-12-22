@@ -8,8 +8,8 @@ import html
 
 PALETTE = ["#e6b422", "#4fb3ff", "#ff6b6b", "#7ddc7d", "#c58bff", "#ff9f43", "#3dd6d0", "#f78fb3"]
 SECTION_TITLES = {
-    "keys": "Schlüssel", "bring": "Mitbringen", "find": "Im Raid finden",
-    "handin": "Besorgen & abgeben (kein Raid nötig)", "notes": "Waffen & Ausrüstung",
+    "keys": "Keys", "bring": "Bring", "find": "Find in raid",
+    "handin": "Obtain & hand in (no raid needed)", "notes": "Weapons & gear",
 }
 
 STYLE = """
@@ -80,7 +80,7 @@ def render(data):
     extract = data.get("extract")
     if extract:
         pins.append(_pin(extract, "extract", "E", title=f"Extract: {extract['label']}"))
-        pins.extend(_pin(p, "switch", "", title=f"Schalter: {p['name']}") for p in extract["switch_points"])
+        pins.extend(_pin(p, "switch", "", title=f"Switch: {p['name']}") for p in extract["switch_points"])
     path = ([data["spawn"]] if data.get("spawn") else []) + [s["visit"] for s in stops] + ([extract] if extract else [])
     if len(path) > 1:
         lines.append("<svg class=lines viewBox='0 0 1 1' preserveAspectRatio='none'><polyline points='"
@@ -101,14 +101,14 @@ def render(data):
     for goal in route.get("unplaced", []):
         optional = " <span class=optional>(optional)</span>" if goal["optional"] else ""
         unplaced_items.append(
-            f"<li><span class=num style='background:{PALETTE[goal['color']]};opacity:.55' title='Ohne Ort'>–</span>"
+            f"<li><span class=num style='background:{PALETTE[goal['color']]};opacity:.55' title='No location'>–</span>"
             f"<label class=what><input type=checkbox> {_e(goal['text'])}{optional}<span class=q>{_e(goal['quest_name'])}</span></label></li>")
-    unplaced_block = (f"<div class=need-title>Ohne festen Ort (kein Marker)</div><ol class=stops>{''.join(unplaced_items)}</ol>"
+    unplaced_block = (f"<div class=need-title>No fixed location (no marker)</div><ol class=stops>{''.join(unplaced_items)}</ol>"
                       if unplaced_items else "")
     extract_card = ""
     if extract:
-        conditions = extract["conditions"] or ["Keine besondere Bedingung in den Daten (Flare-Bedingungen sind dort nicht erfasst)"]
-        required = f"<div class=small>Verlangt von: {_e(', '.join(extract['required_by']))}</div>" if extract["required_by"] else ""
+        conditions = extract["conditions"] or ["No special condition in the data (flare requirements are not recorded there)"]
+        required = f"<div class=small>Required by: {_e(', '.join(extract['required_by']))}</div>" if extract["required_by"] else ""
         extract_card = (f"<div class=card><h2>Extract</h2><h3>{_e(extract['label'])}</h3>{required}"
                         "<ul class=cond>" + "".join(f"<li>{_e(c)}</li>" for c in conditions) + "</ul></div>")
     quest_cards = []
@@ -119,7 +119,7 @@ def render(data):
             if needs:
                 body += f"<div class=need-title>{_e(title)}</div>" + "".join(
                     f"<div class=need>{_e(n['text'])}</div>" if section == "notes" and n["text"] else _need(n) for n in needs)
-        quest_cards.append(f"<div class=card><h3>{_e(quest['name'])}</h3>{body or '<span class=muted small>Keine Items nötig.</span>'}</div>")
+        quest_cards.append(f"<div class=card><h3>{_e(quest['name'])}</h3>{body or '<span class=muted small>No items needed.</span>'}</div>")
     pack = []
     for row in plan["packing"]:
         label = _label(row["label"], row["alts"]) + ("<span class=fir>FiR</span>" if row["fir"] else "")
@@ -127,12 +127,12 @@ def render(data):
                     f"<span class=for>{_e(SECTION_TITLES[row['section']].split(' (')[0])} · {_e(', '.join(row['quests']))}</span></span></label></li>")
     access = "".join(_need(n) for n in plan["access"])
     spawn_line = f"Spawn: {_e(data['spawn']['label'])} · " if data.get("spawn") else ""
-    return (f"<!doctype html><html lang=de><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-            f"<title>Raid-Plan {_e(data['title'])}</title><style>{STYLE}</style></head><body>"
-            f"<h1>Raid-Plan · {_e(data['title'])}</h1><div class='muted small'>{spawn_line}{len(stops)} Stops · ~{route['length_m']} m · erstellt {_e(data['generated'])}</div>"
+    return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<title>Raid plan {_e(data['title'])}</title><style>{STYLE}</style></head><body>"
+            f"<h1>Raid plan · {_e(data['title'])}</h1><div class='muted small'>{spawn_line}{len(stops)} stops · ~{route['length_m']} m · created {_e(data['generated'])}</div>"
             f"<div class=layout style='margin-top:10px'><div><div class=mapbox style='aspect-ratio:{data['aspect']:.4f}'>{background}{''.join(lines)}{''.join(pins)}</div></div>"
-            f"<div>{extract_card}<div class=card><h2>Route</h2><ol class=stops>{''.join(stop_items) or '<li class=muted>Keine Ziele mit Position auf dieser Karte.</li>'}</ol>{unplaced_block}</div>"
-            f"<div class=card><h2>Packliste</h2>{('<div class=need-title>Kartenzugang</div>' + access) if access else ''}"
-            f"<ul class=pack>{''.join(pack) or '<li class=muted>Nichts mitzunehmen.</li>'}</ul></div></div></div>"
-            f"<h2 style='margin-top:6px'>Missionen</h2><div style='columns:320px;column-gap:12px'>{''.join(quest_cards)}</div>"
-            "<footer>Kartenbilder: tarkov.dev SVG Maps (CC BY-NC-SA 4.0), Spieldaten: tarkov.dev.</footer></body></html>")
+            f"<div>{extract_card}<div class=card><h2>Route</h2><ol class=stops>{''.join(stop_items) or '<li class=muted>No goals with a position on this map.</li>'}</ol>{unplaced_block}</div>"
+            f"<div class=card><h2>Packing list</h2>{('<div class=need-title>Map access</div>' + access) if access else ''}"
+            f"<ul class=pack>{''.join(pack) or '<li class=muted>Nothing to bring.</li>'}</ul></div></div></div>"
+            f"<h2 style='margin-top:6px'>Quests</h2><div style='columns:320px;column-gap:12px'>{''.join(quest_cards)}</div>"
+            "<footer>Map images: tarkov.dev SVG Maps (CC BY-NC-SA 4.0), game data: tarkov.dev.</footer></body></html>")

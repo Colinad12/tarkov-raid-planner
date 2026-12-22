@@ -11,7 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_DIR = os.path.join(ROOT, "user")
 DATA_DIR = os.path.join(ROOT, "data")
 CONFIG_PATH = os.path.join(USER_DIR, "config.json")
-DEFAULTS = {"log_dir": None, "mode": "pve", "lang": "de", "pmc_level": None, "faction": None}
+DEFAULTS = {"log_dir": None, "mode": "pve", "lang": "en", "pmc_level": None, "faction": None}
 
 # Relativ zu jedem Laufwerk. Bricht bei Installer-/Pfadänderungen zuerst.
 _CANDIDATES = [

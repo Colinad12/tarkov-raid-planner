@@ -8,8 +8,8 @@ import time
 
 from . import config, exporter, geo, logparser, mapassets, mapgroups, needs, profile, quests, route, tarkovdata
 
-TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Jäger", "Fence",
-                "Lightkeeper", "Ref", "BTR Driver", "BTR Fahrer"]
+TRADER_ORDER = ["Prapor", "Therapist", "Skier", "Peacekeeper", "Mechanic", "Ragman", "Jaeger", "Fence",
+                "Lightkeeper", "Ref", "BTR Driver"]
 CATEGORY_SHOWN = ("active", "available")
 SECTIONS = ("keys", "bring", "find", "handin", "notes")
 # Ziel-Typen, die im Raid erledigt werden. Abgaben beim Händler, Level, Skills usw. gehören nicht in die Route.
@@ -86,16 +86,16 @@ class Planner:
         try:
             level = int(payload.get("pmc_level"))
         except (TypeError, ValueError):
-            raise SetupError("Bitte ein PMC-Level als Zahl angeben.")
+            raise SetupError("Please enter the PMC level as a number.")
         if not 1 <= level <= 79:
-            raise SetupError("Das PMC-Level muss zwischen 1 und 79 liegen.")
+            raise SetupError("The PMC level must be between 1 and 79.")
         if payload.get("faction") not in ("USEC", "BEAR"):
-            raise SetupError("Bitte USEC oder BEAR wählen.")
+            raise SetupError("Please choose USEC or BEAR.")
         if payload.get("mode", "pve") not in ("pve", "pvp"):
-            raise SetupError("Unbekannter Spielmodus.")
+            raise SetupError("Unknown game mode.")
         log_dir = (payload.get("log_dir") or "").strip() or None
         if log_dir and not os.path.isdir(log_dir):
-            raise SetupError("Der Logordner existiert nicht.")
+            raise SetupError("The log folder does not exist.")
         with self._lock:
             cfg = self.config()
             cfg.update(pmc_level=level, faction=payload["faction"], mode=payload.get("mode", "pve"), log_dir=log_dir)
@@ -135,12 +135,18 @@ class Planner:
             return []
         return [{"key": key, "name": name} for key, name in catalog.map_choices()]
 
-    def _quest_row(self, catalog, task, info, overrides):
+    def anywhere_ids(self):
+        """Quests, die der Nutzer als "Any location" markiert hat."""
+        return set(profile.load(self.profile_path)["anywhere"])
+
+    def _quest_row(self, catalog, task, info, overrides, flagged=(), automatic=False):
         row = info[task["id"]]
         trader = catalog.traders.get(task["trader"], {}).get("name", "?")
+        # any_location: "manual" = vom Nutzer markiert, "auto" = laut Daten an keine Karte gebunden, sonst None
+        any_location = "manual" if task["id"] in flagged else ("auto" if automatic else None)
         return {"id": task["id"], "name": task["name"], "trader": trader, "level": task.get("minPlayerLevel", 0),
                 "category": row["category"], "source": row["source"], "ready": bool(row.get("ready")),
-                "override": task["id"] in overrides, "trader_hint": row["trader_hint"],
+                "override": task["id"] in overrides, "trader_hint": row["trader_hint"], "any_location": any_location,
                 "wiki": task.get("wikiLink"), "has_preds": bool(task.get("taskRequirements"))}
 
     @staticmethod
@@ -160,11 +166,15 @@ class Planner:
                 "level_known": self.config()["pmc_level"] is not None,
                 "unknown_quests": sorted(q for q in log_status if q not in catalog.tasks),
                 "active": [], "available": [], "anywhere_active": [], "anywhere_available": [], "hidden": {}}
-        for bucket, tasks in (("", catalog.tasks_on(group)), ("anywhere_", catalog.tasks_anywhere())):
+        flagged = self.anywhere_ids()
+        free = {t["id"]: t for t in catalog.tasks_anywhere()}  # laut Daten an keine Karte gebunden
+        free.update({i: catalog.tasks[i] for i in flagged if i in catalog.tasks})  # vom Nutzer als Any location markiert
+        bound = [t for t in catalog.tasks_on(group) if t["id"] not in flagged]
+        for bucket, tasks in (("", bound), ("anywhere_", list(free.values()))):
             for task in tasks:
                 category = info[task["id"]]["category"]
                 if category in CATEGORY_SHOWN:
-                    view[bucket + category].append(self._quest_row(catalog, task, info, overrides))
+                    view[bucket + category].append(self._quest_row(catalog, task, info, overrides, flagged, bool(bucket)))
                 elif not bucket:
                     view["hidden"][category] = view["hidden"].get(category, 0) + 1
         for key in ("active", "available", "anywhere_active", "anywhere_available"):
@@ -187,7 +197,8 @@ class Planner:
         if catalog is None or group not in dict(catalog.map_choices()):
             return None
         tasks = [catalog.tasks[q] for q in quest_ids if q in catalog.tasks]
-        plan = {t["id"]: needs.needs_for_task(catalog, t, group) for t in tasks}
+        flagged = self.anywhere_ids()
+        plan = {t["id"]: needs.needs_for_task(catalog, t, group, anywhere=t["id"] in flagged) for t in tasks}
         access = needs.map_access(catalog, group)
         if access["keys"]:
             plan["_map"] = access
@@ -200,7 +211,7 @@ class Planner:
 
         result = {"quests": [], "access": [render(n) for n in access["keys"]], "packing": []}
         for task in tasks:
-            on_map = [o for o in task["objectives"] if self._on_map(catalog, o, group)]
+            on_map = [o for o in task["objectives"] if task["id"] in flagged or self._on_map(catalog, o, group)]
             result["quests"].append({
                 "id": task["id"], "name": task["name"], "needs": {s: [render(n) for n in plan[task["id"]][s]] for s in SECTIONS},
                 "objectives": [{"text": o["description"], "optional": bool(o.get("optional")), "here": o in on_map}
@@ -211,7 +222,7 @@ class Planner:
                                       "label": needs.describe(catalog, row["alts"]),
                                       "alts": [catalog.items.get(i, {}).get("name", i) for i in row["alts"]]
                                       if len(row["alts"]) > 3 else [],
-                                      "quests": [titles.get(q, "Kartenzugang") for q in row["quests"]],
+                                      "quests": [titles.get(q, "Map access") for q in row["quests"]],
                                       "key": f"{row['section']}:{'|'.join(row['alts'])}:{int(row['fir'])}"})
         return result
 
@@ -248,7 +259,7 @@ class Planner:
                                   "optional": bool(objective.get("optional")), "color": index % 8, "points": points})
         return stops
 
-    def _unplaced(self, catalog, tasks, group, placed_ids):
+    def _unplaced(self, catalog, tasks, group, placed_ids, flagged=()):
         """Raid-Ziele dieser Karte ohne Position. Sie stehen in der Liste, nur eben ohne Marker."""
         result = []
         for index, task in enumerate(tasks):
@@ -256,7 +267,7 @@ class Planner:
             for objective in task["objectives"]:
                 kind = objective["type"]
                 stop_id = f"{task['id']}:{objective['id']}"
-                if stop_id in placed_ids or not self._on_map(catalog, objective, group):
+                if stop_id in placed_ids or not (task["id"] in flagged or self._on_map(catalog, objective, group)):
                     continue
                 if kind not in RAID_TYPES and not (kind == "giveItem" and objective.get("foundInRaid")):
                     continue
@@ -295,29 +306,29 @@ class Planner:
                     continue
                 conditions, hard = [], 0
                 if extract.get("faction") == "shared":
-                    conditions.append("Gemeinsamer Extract (auch für Scavs)")
+                    conditions.append("Shared extract (scavs can use it too)")
                 if extract.get("faction") is None:
-                    conditions.append("Fraktion in den Daten nicht angegeben")
+                    conditions.append("Faction not given in the data")
                 if "flare" in (extract.get("key") or "").lower():
-                    conditions.append("Leuchtfackel nötig (abgeleitet aus dem Namen des Extracts, nicht aus den Daten)")
+                    conditions.append("Flare needed (derived from the extract name, not from the data)")
                     hard += 1
                 switch_points = []
                 for switch_id in extract.get("switches") or []:
                     switch = switches.get(switch_id)
                     if switch and switch.get("position"):
                         name = switch["name"] if switch.get("name") and not switch["name"].startswith("switch_") \
-                            else "Schalter (weißer Marker auf der Karte)"
+                            else "Switch (white marker on the map)"
                         if switch_id in on_every_extract:
-                            conditions.append(f"Schalter laut Daten: {name} (bei allen Extracts dieser Karte eingetragen, "
-                                              "vermutlich nicht überall nötig)")
+                            conditions.append(f"Switch per data: {name} (listed for every extract on this map, "
+                                              "probably not needed everywhere)")
                         else:
-                            conditions.append(f"Schalter nötig: {name}")
+                            conditions.append(f"Switch needed: {name}")
                             hard += 1
                         switch_points.append({"name": name, **self._point(mapgeo, switch["position"]["x"], switch["position"]["z"])})
                 transfer = extract.get("transferItem")
                 if transfer:
                     item = catalog.items.get(transfer["item"], {}).get("name", transfer["item"])
-                    conditions.append(f"Abgabe nötig: {transfer.get('count', 1)}× {item}")
+                    conditions.append(f"Hand-in needed: {transfer.get('count', 1)}× {item}")
                     hard += 1
                 label = extract["name"] + (f" ({entry['name']})" if len(variants) > 1 else "")
                 result.append({"id": extract["id"], "label": label, "faction": extract.get("faction"),
@@ -364,7 +375,7 @@ class Planner:
                         for n, (s, p) in enumerate(ordered, 1)]
         image = f"/maps/{meta['svg']}" if meta.get("svg") else None
         return {"geo": {"available": True, "image": image, "aspect": mapgeo.aspect}, "stops": result_stops,
-                "unplaced": self._unplaced(catalog, tasks, group, set(stops)), "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
+                "unplaced": self._unplaced(catalog, tasks, group, set(stops), self.anywhere_ids()), "spawn_areas": areas, "spawn": area["key"] if area else None, "extracts": extracts,
                 "extract": extract["id"] if extract else None,
                 "length_m": round(route.total_length([(s, (p["x"], p["z"])) for s, p in ordered], start, end))}
 
@@ -374,7 +385,7 @@ class Planner:
         plan = self.plan(group, quest_ids)
         view = self.route_view(group, quest_ids, spawn_key, extract_id, order)
         if catalog is None or plan is None or view is None or not view["geo"]["available"]:
-            raise SetupError("Kartendaten fehlen. Bitte zuerst „Daten aktualisieren“ ausführen.")
+            raise SetupError("Map data is missing. Please run \"Update data\" first.")
         meta = mapassets.load(self.maps_dir)[group]
         image = None
         if meta.get("svg"):
@@ -401,7 +412,7 @@ class Planner:
     def set_override(self, quest_id, state):
         catalog = self.catalog()
         if catalog is None or quest_id not in catalog.tasks:
-            raise SetupError("Unbekannte Quest.")
+            raise SetupError("Unknown quest.")
         with self._lock:
             data = profile.load(self.profile_path)
             if state == "clear":
@@ -410,10 +421,30 @@ class Planner:
                 profile.set_override(data, quest_id, state)
             profile.save(self.profile_path, data)
 
+    def set_overrides(self, quest_ids, state):
+        """Setzt mehrere Quests auf einmal (z. B. "Mark all done"). Gleiche Regeln wie set_override."""
+        catalog = self.catalog()
+        known = [q for q in quest_ids if catalog is not None and q in catalog.tasks]
+        with self._lock:
+            data = profile.load(self.profile_path)
+            for quest_id in known:
+                profile.set_override(data, quest_id, state)
+            profile.save(self.profile_path, data)
+        return len(known)
+
+    def set_anywhere(self, quest_id, flag):
+        catalog = self.catalog()
+        if catalog is None or quest_id not in catalog.tasks:
+            raise SetupError("Unknown quest.")
+        with self._lock:
+            data = profile.load(self.profile_path)
+            profile.set_anywhere(data, quest_id, bool(flag))
+            profile.save(self.profile_path, data)
+
     def mark_predecessors(self, quest_id):
         catalog = self.catalog()
         if catalog is None or quest_id not in catalog.tasks:
-            raise SetupError("Unbekannte Quest.")
+            raise SetupError("Unknown quest.")
         with self._lock:
             data = profile.load(self.profile_path)
             marked = profile.mark_predecessors_done(data, catalog, quest_id)
